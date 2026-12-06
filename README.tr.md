@@ -12,6 +12,14 @@
 
 ---
 
+## 🎬 Canlı Demo (Senin Monitörün vs. OBS / Ekran Paylaşımı)
+
+<div align="center">
+  <img src="assets/demo.gif" alt="GhostCodeOverlay Canlı Demo — Senin Monitörün vs OBS" width="100%" />
+</div>
+
+---
+
 ## ✨ Neler Yapar?
 
 Canlı kodlama yayını, YouTube eğitim videosu veya teknik sunum yaparken ikinci monitöre göz kaydırmadan doğrudan VS Code / Visual Studio / Notepad kod satırının tam üzerinde akan, **OBS, Discord, Zoom, Teams, Google Meet ve tarayıcı ekran paylaşımlarında kesinlikle görünmeyen** şeffaf hayalet kod katmanıdır.

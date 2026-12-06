@@ -19,6 +19,14 @@
 
 ---
 
+## 🎬 Live Demo (Your Monitor vs. OBS / Screen Share)
+
+<div align="center">
+  <img src="assets/demo.gif" alt="GhostCodeOverlay Live Demo — Your Monitor vs OBS Screen Share" width="100%" />
+</div>
+
+---
+
 ## ✨ Why GhostCodeOverlay?
 
 Recording a live-coding YouTube tutorial, teaching a live class, or presenting code on stage usually forces an awkward trade-off: memorize every line, keep glancing sideways at notes on a second monitor, or stumble on typos mid-stream.
