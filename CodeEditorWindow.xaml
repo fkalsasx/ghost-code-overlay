@@ -1,0 +1,145 @@
+<Window x:Class="GhostCodeOverlay.CodeEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ghost Code Editor"
+        Width="700" Height="500"
+        MinWidth="480" MinHeight="350"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid>
+        <Border Background="#F5090F1E"
+                BorderBrush="#5538BDF8"
+                BorderThickness="1.2"
+                CornerRadius="12"
+                Padding="15">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Title bar -->
+                <Grid Grid.Row="0" Margin="0,0,0,10" MouseLeftButtonDown="Header_MouseLeftButtonDown" Background="Transparent">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Fill="#4ADE80" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="TitleText"
+                                   Text="GHOST CODE EDITOR"
+                                   Foreground="#F8FAFC"
+                                   FontFamily="Segoe UI"
+                                   FontWeight="SemiBold"
+                                   FontSize="12.5"/>
+                        <TextBlock x:Name="SubtitleText"
+                                   Text="  •  Hidden from OBS &amp; screen sharing"
+                                   Foreground="#64748B"
+                                   FontFamily="Segoe UI"
+                                   FontSize="11"/>
+                    </StackPanel>
+                    <Button Content="✕"
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource HudButton}"
+                            Click="Cancel_Click"
+                            Padding="9,2.5"/>
+                </Grid>
+
+                <!-- Preset & File bar -->
+                <WrapPanel Grid.Row="1" Margin="0,0,0,10" VerticalAlignment="Center">
+                    <TextBlock x:Name="PresetsLabel"
+                               Text="Presets:"
+                               Foreground="#94A3B8"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Margin="0,0,7,0"/>
+                    <ComboBox x:Name="PresetCombo"
+                              Style="{StaticResource DarkComboBox}"
+                              Width="235"
+                              Height="26"
+                              SelectionChanged="PresetCombo_SelectionChanged"
+                              Margin="0,0,8,0"/>
+                    <Button x:Name="OpenFileBtn" Content="📂 Open File" Style="{StaticResource HudButton}" Click="OpenFile_Click"/>
+                    <Button x:Name="PasteBtn" Content="📋 Paste" Style="{StaticResource HudButton}" Click="Paste_Click"/>
+                    <Button x:Name="ClearBtn" Content="🗑 Clear" Style="{StaticResource HudButton}" Click="Clear_Click"/>
+                </WrapPanel>
+
+                <!-- Code input box -->
+                <Border Grid.Row="2"
+                        Background="#CC050912"
+                        BorderBrush="#2E94A3B8"
+                        BorderThickness="1"
+                        CornerRadius="9"
+                        Padding="6">
+                    <TextBox x:Name="CodeInputBox"
+                             AcceptsReturn="True"
+                             AcceptsTab="True"
+                             Background="Transparent"
+                             Foreground="#F1F5F9"
+                             CaretBrush="#38BDF8"
+                             SelectionBrush="#5538BDF8"
+                             BorderThickness="0"
+                             FontFamily="Cascadia Code, Consolas, Courier New"
+                             FontSize="13.5"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             TextChanged="CodeInputBox_TextChanged"
+                             Padding="6"/>
+                </Border>
+
+                <!-- Footer -->
+                <DockPanel Grid.Row="3" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="#2038BDF8" BorderBrush="#4438BDF8" BorderThickness="1" CornerRadius="6" Padding="7,2" Margin="0,0,10,0">
+                            <TextBlock x:Name="StatsText"
+                                       Text="0 lines · 0 chars"
+                                       Foreground="#7DD3FC"
+                                       FontSize="10.5"
+                                       FontFamily="Consolas, Segoe UI"/>
+                        </Border>
+                        <TextBlock x:Name="HintText"
+                                   Text="Tip: Press Ctrl+Enter to start prompting immediately"
+                                   Foreground="#64748B"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
+                        <Button x:Name="CancelBtn" Content="Cancel" Style="{StaticResource HudButton}" Click="Cancel_Click" Padding="14,5"/>
+                        <Button x:Name="ApplyBtn"
+                                Content="▶ Start Prompting"
+                                Click="Apply_Click"
+                                Padding="16,5"
+                                Margin="6,0,0,0"
+                                Background="#CC0284C7"
+                                Foreground="#FFFFFF"
+                                BorderBrush="#FF38BDF8"
+                                BorderThickness="1"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Style="{StaticResource HudButton}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Grid>
+        </Border>
+
+        <!-- Bottom-right resize grip -->
+        <Thumb HorizontalAlignment="Right"
+               VerticalAlignment="Bottom"
+               Width="16" Height="16"
+               Cursor="SizeNWSE"
+               DragDelta="ResizeGrip_DragDelta">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Path Data="M 5,13 L 13,5 M 9,13 L 13,9"
+                              Stroke="#6694A3B8"
+                              StrokeThickness="1.3"/>
+                    </Grid>
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+    </Grid>
+</Window>
