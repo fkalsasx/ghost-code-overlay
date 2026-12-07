@@ -25,18 +25,19 @@
 Canlı kodlama yayını, YouTube eğitim videosu veya teknik sunum yaparken ikinci monitöre göz kaydırmadan doğrudan VS Code / Visual Studio / Notepad kod satırının tam üzerinde akan, **OBS, Discord, Zoom, Teams, Google Meet ve tarayıcı ekran paylaşımlarında kesinlikle görünmeyen** şeffaf hayalet kod katmanıdır.
 
 - **🛡️ Garanti Tam Koruma (`WDA_EXCLUDEFROMCAPTURE 0x11`):**
-  - Ana kod katmanı, köşe kontrol şeridi ve dahili kod editörü daha **ilk kare ekrana çizilmeden** yakalama korumasına alınır.
+  - Ana kod katmanı, köşe kontrol şeridi, dahili kod editörü, doğrulama penceresi **ve tüm açılır menü (Popup) / ipucu (ToolTip) pencereleri** yakalama korumasına alınır.
   - **1 saniyelik Fail-Closed Koruma Bekçisi:** Windows/DWM/GPU sıfırlamasında koruma düşerse anında yeniden kilitler; koruma sağlanamazsa pencereyi otomatik gizler.
   - `Alt+Tab`, `Win+Tab` ve görev çubuğu önizlemelerinde görünmez (`WS_EX_TOOLWINDOW`).
+  - **Canlı Doğrulama Paneli (`🛡 Doğrula`):** Yayın öncesi tek tıkla 8 sistem kontrolü ve yan yana canlı `BitBlt` yakalama kanıtı.
 - **🎯 3 Katmanlı Otomatik Satır & İmleç Bulucu:**
   - `UI Automation (TextPattern)` → `Win32 Caret` → `MSAA OBJID_CARET` sırasıyla aktif kod satırını (boş satırlar dahil) otomatik tespit eder.
-- **✨ Sıfır Üst Üste Binme & Geriye Kaymama:**
-  - Yazdığın harfler anında silinir; kalan kısım `FormattedText` genişliği ve canlı `CaretX + 2px` korumasıyla imlecinin önünde çakılı durur, asla üst üste binmez ve asla geriye kaymaz.
-  - Yüksek kontrastlı söz dizimi renklendirmesi ve ince yarı şeffaf şeridiyle hem koyu hem açık temalarda jilet gibi okunur.
+- **✨ Sıfır Üst Üste Binme & Çift Monitör Uyumlu Satır Sarma:**
+  - Yazdığın harfler anında silinir; kalan kısım `FormattedText` genişliği ve canlı `CaretX + 2px` korumasıyla imlecinin önünde çakılı durur, hızlı yazsan bile asla üst üste binmez ve asla geriye kaymaz.
+  - 4 renk teması (`Cyber Cyan`, `Copilot Ghost`, `Matrix Neon`, `Warm Amber`), ayarlanabilir arka şerit opaklığı ve bulunduğun monitör kenarına göre otomatik satır sarma.
 - **⌨️ Satır Yaz & Bekle Senkronu:**
   - Sakin insan temposunda satırı yazar ve **`▍ ↵`** ile seni bekler; satırı yazıp **`Enter`**'a bastığında otomatik bir alt satıra iner.
-- **🌐 Otomatik Türkçe / İngilizce Arayüz:**
-  - Türkçe Windows'ta otomatik Türkçe, diğer sistemlerde İngilizce açılır; `⚙` ayarlarından tek tıkla `TR / EN` değiştirilebilir.
+- **🌐 6 Dilde Küresel Arayüz (`EN / TR / DE / ES / FR / RU`):**
+  - Sistem dilini otomatik algılar; kontrol şeridindeki **`🌐`** butonuyla tek tıkla canlı dil değiştirilebilir.
 
 ---
 

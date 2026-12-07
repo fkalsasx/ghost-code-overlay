@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using GhostCodeOverlay.Native;
@@ -21,6 +23,16 @@ public partial class App : Application
             // Keep transient UIA/COM/clipboard hiccups from crashing an active livestream
             args.Handled = true;
         };
+
+        // Shield every WPF ToolTip HWND across the entire app with WDA_EXCLUDEFROMCAPTURE (0x11)
+        EventManager.RegisterClassHandler(
+            typeof(ToolTip),
+            ToolTip.OpenedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is ToolTip tt)
+                    Win32Helper.ProtectPopupVisual(tt);
+            }));
 
         if (e.Args.Any(a => a.Equals("--self-test", StringComparison.OrdinalIgnoreCase)))
         {
@@ -53,8 +65,11 @@ public partial class App : Application
             {
                 if (proc.Id != myPid)
                 {
-                    proc.Kill();
-                    proc.WaitForExit(500);
+                    if (!proc.CloseMainWindow() || !proc.WaitForExit(250))
+                    {
+                        proc.Kill();
+                        proc.WaitForExit(500);
+                    }
                 }
             }
             catch { }
@@ -120,7 +135,7 @@ public partial class App : Application
 
         void AssertStep(string name, bool cond, string detail)
         {
-            log.AppendLine($"{(cond ? "PASS" : "FAIL")} [{name}] {detail}");
+            log.AppendLine(CultureInfo.InvariantCulture, $"{(cond ? "PASS" : "FAIL")} [{name}] {detail}");
             if (cond) passCount++;
             else failCount++;
         }
@@ -138,8 +153,14 @@ public partial class App : Application
         AssertStep("LEFT_ALT_P_BLOCKED",
             !PassiveKeyboardMonitor.ShouldTreatAsTypingEvent(0x50, lCtrl: false, rCtrl: false, lAlt: true, rAlt: false),
             "LeftAlt+P hotkey ignored as typing");
+        AssertStep("WIN_KEY_D_BLOCKED",
+            !PassiveKeyboardMonitor.ShouldTreatAsTypingEvent(0x44, lCtrl: false, rCtrl: false, lAlt: false, rAlt: false, win: true),
+            "Win+D system shortcut ignored as typing");
+        AssertStep("SHIFT_TAB_BLOCKED",
+            !PassiveKeyboardMonitor.ShouldTreatAsTypingEvent(0x09, lCtrl: false, rCtrl: false, lAlt: false, rAlt: false, win: false, shift: true),
+            "Shift+Tab unindent ignored as typing");
 
-        // --- UNIT SUITE B: AppSettings Persistence Round-Trip + Clamping ---
+        // --- UNIT SUITE B: AppSettings Atomic Persistence Round-Trip + Clamping ---
         string tmpSettingsPath = Path.Combine(Path.GetTempPath(), $"ghost_settings_test_{Guid.NewGuid():N}.json");
         try
         {
@@ -165,17 +186,81 @@ public partial class App : Application
                 && reloaded.ThemeId == (int)GhostTheme.MatrixNeon
                 && !reloaded.SingleKeyFHotkeys
                 && reloaded.LanguageOverride == "en"
-                && reloaded.DockLeft == 1100,
-                $"Speed={reloaded.SpeedMultiplier} Theme={reloaded.ThemeId} Backdrop={reloaded.BackdropOpacity} FKeys={reloaded.SingleKeyFHotkeys}");
+                && reloaded.DockLeft == 1100
+                && !File.Exists(tmpSettingsPath + ".tmp"),
+                $"Speed={reloaded.SpeedMultiplier} Theme={reloaded.ThemeId} Backdrop={reloaded.BackdropOpacity} FKeys={reloaded.SingleKeyFHotkeys} AtomicClean={!File.Exists(tmpSettingsPath + ".tmp")}");
         }
         finally
         {
             if (File.Exists(tmpSettingsPath)) File.Delete(tmpSettingsPath);
+            if (File.Exists(tmpSettingsPath + ".tmp")) File.Delete(tmpSettingsPath + ".tmp");
         }
+
+        // --- UNIT SUITE B2: Unified Safe File Reader (UTF-16 BOM + Binary Rejection) ---
+        string tmpUtf16 = Path.Combine(Path.GetTempPath(), $"ghost_utf16_{Guid.NewGuid():N}.cs");
+        string tmpBin = Path.Combine(Path.GetTempPath(), $"ghost_bin_{Guid.NewGuid():N}.dat");
+        try
+        {
+            File.WriteAllText(tmpUtf16, "int answer = 42;", Encoding.Unicode);
+            bool utf16Ok = GhostCodeOverlay.MainWindow.TryReadSafeTextFile(tmpUtf16, out string utf16Text, out _)
+                && utf16Text.Contains("int answer = 42;", StringComparison.Ordinal);
+            AssertStep("FILE_READER_UTF16_BOM_OK", utf16Ok, $"Text='{utf16Text}'");
+
+            File.WriteAllBytes(tmpBin, new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00 });
+            bool binRejected = !GhostCodeOverlay.MainWindow.TryReadSafeTextFile(tmpBin, out _, out _);
+            AssertStep("FILE_READER_BINARY_REJECTED", binRejected, "Binary null-byte file rejected cleanly");
+        }
+        finally
+        {
+            if (File.Exists(tmpUtf16)) File.Delete(tmpUtf16);
+            if (File.Exists(tmpBin)) File.Delete(tmpBin);
+        }
+
+        // --- UNIT SUITE B3: Engine Blank-Line Trimming & Pause Guard ---
+        var trimEngine = new HumanTypingEngine();
+        trimEngine.LoadCode("\n\n    def foo():  \n\n    return 1  \n\n\n", startImmediately: true);
+        AssertStep("LEADING_TRAILING_BLANKS_STRIPPED",
+            trimEngine.SourceCode == "    def foo():\n\n    return 1" && trimEngine.TotalLines == 3,
+            $"Source='{trimEngine.SourceCode.Replace("\n", "\\n")}' TotalLines={trimEngine.TotalLines}");
+
+        trimEngine.AdvanceNextLineManual();
+        trimEngine.Pause();
+        trimEngine.NotifyUserTypingKey(false);
+        trimEngine.NotifyUserTypingKey(false);
+        trimEngine.SyncFromActualEditorTextBeforeCaret("def");
+        AssertStep("PAUSE_BLOCKS_TYPING_AND_SYNC",
+            trimEngine.UserTypedCharsOnCurrentLine == 0 && !trimEngine.IsRunning,
+            $"TypedWhilePaused={trimEngine.UserTypedCharsOnCurrentLine}");
+
+        int observedLineIdxOnWaitClear = -1;
+        trimEngine.WaitingStateChanged += (waiting, _, _) =>
+        {
+            if (!waiting && trimEngine.CurrentLineIndex > 0)
+                observedLineIdxOnWaitClear = trimEngine.CurrentLineIndex;
+        };
+
+        trimEngine.Resume();
+        trimEngine.NotifyUserTypingKey(false);
+        trimEngine.NotifyUserEnter(); // Line 1 -> Line 2 ("    return 1")
+        AssertStep("LINE_INDEX_UPDATED_BEFORE_WAIT_CLEAR",
+            observedLineIdxOnWaitClear >= 1,
+            $"ObservedLineIdxOnWaitClear={observedLineIdxOnWaitClear}");
+
+        trimEngine.AdvanceNextLineManual();
+        trimEngine.NotifyUserTypingKey(false);
+        trimEngine.NotifyUserEnter(); // Line 2 -> Clean Complete!
+        AssertStep("TRAILING_BLANKS_CLEAN_COMPLETE",
+            !trimEngine.IsRunning && trimEngine.FullText == "",
+            $"IsRunning={trimEngine.IsRunning} FullTextLen={trimEngine.FullText.Length}");
 
         // --- UNIT SUITE C: Localization, OS Support, Presets, Themes & Rust/Go Highlighting ---
         AssertStep("OS_SUPPORTS_WDA", Win32Helper.IsCaptureExclusionSupported(), $"OS={Environment.OSVersion.Version}");
         AssertStep("PRESETS_6_LANGUAGES", CodePresets.All.Count >= 6, $"Presets={CodePresets.All.Count}");
+        Rect monWork = Win32Helper.GetMonitorWorkAreaDip(200, 200, 1.0, 1.0);
+        AssertStep("MONITOR_WORKAREA_DIP_VALID", monWork.Width >= 320 && monWork.Height >= 240, $"WorkArea={monWork.Width:0}x{monWork.Height:0}");
+        AssertStep("MONITOR_HITTEST_VALID_AND_OFFSCREEN",
+            Win32Helper.IsPointOnAnyMonitorDip(200, 200, 1.0, 1.0) && !Win32Helper.IsPointOnAnyMonitorDip(999999, 999999, 1.0, 1.0),
+            "Active monitor hit-test true & disconnected/void off-screen coordinate rejected");
 
         var tbHighlight = new TextBlock();
         foreach (var (themeId, themeName) in SyntaxHighlighter.AllThemes)
@@ -183,6 +268,18 @@ public partial class App : Application
             string res = SyntaxHighlighter.Render(tbHighlight.Inlines, "#[derive(Debug)]\nfunc main() { }", false, true, false, theme: themeId);
             AssertStep($"THEME_RENDER_{themeId}", tbHighlight.Inlines.Count > 2 && res == "func main() { }", $"Theme={themeName} Inlines={tbHighlight.Inlines.Count}");
         }
+
+        // Verify string containing "/*" on an earlier completed line does NOT poison subsequent lines into block comment
+        SyntaxHighlighter.Render(tbHighlight.Inlines, "var s = \"/*\";\nint x = 1;", false, false, false, erasePreviousCompletedLines: true, theme: GhostTheme.CyberCyan);
+        bool notItalicComment = tbHighlight.Inlines.OfType<System.Windows.Documents.Run>().Where(r => r.Text == "int").All(r => r.FontStyle != FontStyles.Italic);
+        AssertStep("SYNTAX_STRING_COMMENT_NO_POISON", notItalicComment, "Completed line containing \"/*\" did not poison next line");
+
+        // Verify Rust lifetimes (&'a str) do NOT get swallowed as an unclosed string literal
+        SyntaxHighlighter.Render(tbHighlight.Inlines, "fn slice<'a>(s: &'a str) -> usize", false, false, false, theme: GhostTheme.CyberCyan);
+        var rustPal = SyntaxHighlighter.GetPalette(GhostTheme.CyberCyan);
+        bool lifetimeSafe = tbHighlight.Inlines.OfType<System.Windows.Documents.Run>().Any(r => r.Text == "'a" && ReferenceEquals(r.Foreground, rustPal.Type))
+                         && tbHighlight.Inlines.OfType<System.Windows.Documents.Run>().Any(r => r.Text == "usize" && !ReferenceEquals(r.Foreground, rustPal.String));
+        AssertStep("SYNTAX_RUST_LIFETIME_SAFE", lifetimeSafe, "Rust &'a lifetime highlighted cleanly without string bleed");
 
         // Verify NextUpcomingLinePreview skips blank lines cleanly
         var previewEngine = new HumanTypingEngine();
@@ -399,6 +496,31 @@ public partial class App : Application
                     prevLeft = overlay.Left;
                 }
 
+                // --- FAST TYPER AHEAD OF ANIMATION + ERASE TOGGLE ORIGIN RESTORE ---
+                overlay.Engine.LoadCode("import asyncio", startImmediately: true);
+                var fastOriginLoc = new CodeLineLocation(
+                    CaretX: 190.0, LineLeftX: 190.0, LineTopY: 300.0, LineHeight: 19.0,
+                    TargetWindowHwnd: new IntPtr(0x12345), SourceMethod: "UIA", HasExactLineStart: true, TypedTextBeforeCaret: "");
+                overlay.ApplyDetectedCodeLine(fastOriginLoc, forceSnap: true, reanchorOrigin: true);
+                double fastOriginLeft = overlay.Left;
+                foreach (char c in "import ")
+                    overlay.Engine.NotifyUserTypingKey(c == ' ');
+                overlay.Engine.AdvanceNextLineManual(); // Ghost line finishes animating AFTER user already typed 7 chars
+                AssertStep("FAST_TYPER_AHEAD_NO_OVERLAP",
+                    overlay.Left > fastOriginLeft + 40.0 && overlay.LastRenderedSuffix == "asyncio",
+                    $"originLeft={fastOriginLeft:0.0} -> shiftedLeft={overlay.Left:0.0} Suffix='{overlay.LastRenderedSuffix}'");
+
+                // Toggling EraseTypedPrefix OFF mid-line must restore Left cleanly back to line origin
+                overlay.ApplyOptions(
+                    eraseTypedPrefix: false, singleLineMode: true, autoCaretTrack: true,
+                    lineWaitMode: true, autoAdvanceTyped: false, typos: true, loop: false, singleKeyFHotkeys: true);
+                AssertStep("TOGGLE_ERASE_OFF_RESTORES_ORIGIN",
+                    Math.Abs(overlay.Left - 190.0) <= 3.0 && overlay.LastRenderedSuffix == "import asyncio",
+                    $"restoredLeft={overlay.Left:0.0} Suffix='{overlay.LastRenderedSuffix}'");
+                overlay.ApplyOptions(
+                    eraseTypedPrefix: true, singleLineMode: true, autoCaretTrack: true,
+                    lineWaitMode: true, autoAdvanceTyped: false, typos: true, loop: false, singleKeyFHotkeys: true);
+
                 // --- LONG-LINE WRAPPING CHECK (never crams or clips off right edge!) ---
                 string longLine = "public async Task<Dictionary<string, TelemetryFrame>> ProcessBatchWithValidationAsync(IReadOnlyList<byte[]> packets, CancellationToken cancellationToken)";
                 overlay.Engine.LoadCode(longLine, startImmediately: true);
@@ -415,6 +537,25 @@ public partial class App : Application
                     overlay.ActualHeight > 36.0 && overlay.Width <= 360.0,
                     $"Width={overlay.Width:0.0} ActualHeight={overlay.ActualHeight:0.0} (wrapped cleanly across multiple rows)");
 
+                // --- LIVE WPF POPUP / DROPDOWN SHIELD (0x11) CHECK ---
+                var popupChild = new Border { Width = 80, Height = 30, Background = Brushes.Black };
+                var testPopup = new Popup
+                {
+                    PlacementTarget = overlay,
+                    Placement = PlacementMode.Bottom,
+                    AllowsTransparency = true,
+                    Child = popupChild
+                };
+                Win32Helper.SetExcludePopupFromCapture(testPopup, true);
+                testPopup.IsOpen = true;
+                await Task.Delay(80);
+                var popupSource = PresentationSource.FromVisual(popupChild) as HwndSource;
+                bool popupShielded = popupSource != null && Win32Helper.IsHwndCaptureExcluded(popupSource.Handle);
+                testPopup.IsOpen = false;
+                AssertStep("POPUP_DROPDOWN_SHIELD_0X11",
+                    popupShielded,
+                    $"WPF Popup HWND=0x{(popupSource?.Handle.ToInt64() ?? 0):X} WDA_EXCLUDEFROMCAPTURE={popupShielded}");
+
                 // --- ALT+TAB STEALTH & LIVE VERIFICATION DASHBOARD CHECK ---
                 AssertStep("ALT_TAB_STEALTH_ACTIVE",
                     Win32Helper.IsHiddenFromAltTab(overlay),
@@ -430,7 +571,7 @@ public partial class App : Application
                 verifyWin.Close();
 
                 bool allPassed = failCount == 0;
-                log.AppendLine($"SUMMARY: PASS={passCount} FAIL={failCount} ALL_PASS={allPassed}");
+                log.AppendLine(CultureInfo.InvariantCulture, $"SUMMARY: PASS={passCount} FAIL={failCount} ALL_PASS={allPassed}");
                 File.WriteAllText(resultFile, log.ToString());
                 overlay.Close();
                 editorWin.Close();
@@ -438,7 +579,7 @@ public partial class App : Application
             }
             catch (Exception ex)
             {
-                log.AppendLine($"EXCEPTION={ex}");
+                log.AppendLine(CultureInfo.InvariantCulture, $"EXCEPTION={ex}");
                 File.WriteAllText(resultFile, log.ToString());
                 Shutdown(3);
             }

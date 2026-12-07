@@ -20,7 +20,10 @@ public sealed class PassiveKeyboardMonitor : IDisposable
     private const uint VK_BACK = 0x08;
     private const uint VK_TAB = 0x09;
     private const uint VK_RETURN = 0x0D;
+    private const uint VK_SHIFT = 0x10;
     private const uint VK_SPACE = 0x20;
+    private const uint VK_LWIN = 0x5B;
+    private const uint VK_RWIN = 0x5C;
     private const uint VK_LCONTROL = 0xA2;
     private const uint VK_RCONTROL = 0xA3;
     private const uint VK_LMENU = 0xA4; // Left Alt
@@ -56,12 +59,18 @@ public sealed class PassiveKeyboardMonitor : IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly LowLevelKeyboardProc _proc;
     private IntPtr _hookId = IntPtr.Zero;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private volatile bool _isSuspended;
 
     /// <summary>
     /// Temporarily suspends key observation (e.g. while our own CodeEditorWindow modal is open).
     /// </summary>
-    public volatile bool IsSuspended;
+    public bool IsSuspended
+    {
+        get => _isSuspended;
+        set => _isSuspended = value;
+    }
+
     public bool IsHookActive => _hookId != IntPtr.Zero && !_disposed;
 
     public event Action? EnterPressed;
@@ -81,7 +90,8 @@ public sealed class PassiveKeyboardMonitor : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && !IsSuspended && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
+        if (nCode >= 0 && !_disposed && !_isSuspended && !_dispatcher.HasShutdownStarted
+            && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
         {
             var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             uint vk = info.vkCode;
@@ -90,8 +100,11 @@ public sealed class PassiveKeyboardMonitor : IDisposable
             bool rCtrl = (GetAsyncKeyState((int)VK_RCONTROL) & 0x8000) != 0;
             bool lAlt = (GetAsyncKeyState((int)VK_LMENU) & 0x8000) != 0;
             bool rAlt = (GetAsyncKeyState((int)VK_RMENU) & 0x8000) != 0;
+            bool win = ((GetAsyncKeyState((int)VK_LWIN) & 0x8000) != 0)
+                    || ((GetAsyncKeyState((int)VK_RWIN) & 0x8000) != 0);
+            bool shift = (GetAsyncKeyState((int)VK_SHIFT) & 0x8000) != 0;
 
-            if (ShouldTreatAsTypingEvent(vk, lCtrl, rCtrl, lAlt, rAlt))
+            if (ShouldTreatAsTypingEvent(vk, lCtrl, rCtrl, lAlt, rAlt, win, shift))
             {
                 if (vk == VK_RETURN)
                 {
@@ -115,10 +128,25 @@ public sealed class PassiveKeyboardMonitor : IDisposable
     /// <summary>
     /// Determines whether a key event represents real typing (including AltGr symbols like { } [ ] \ @
     /// on Turkish-Q &amp; European layouts where Windows sets LControl + RMenu simultaneously!)
-    /// while ignoring genuine Ctrl+key / LeftAlt+key shortcuts.
+    /// while ignoring genuine Ctrl+key / LeftAlt+key / Win+key shortcuts and Shift+Tab unindent.
     /// </summary>
-    public static bool ShouldTreatAsTypingEvent(uint vk, bool lCtrl, bool rCtrl, bool lAlt, bool rAlt)
+    public static bool ShouldTreatAsTypingEvent(
+        uint vk,
+        bool lCtrl,
+        bool rCtrl,
+        bool lAlt,
+        bool rAlt,
+        bool win = false,
+        bool shift = false)
     {
+        // Ignore Windows-key shortcuts (Win+D, Win+E, Win+V, Win+R, etc.)
+        if (win)
+            return false;
+
+        // Ignore Shift+Tab (unindent) so it doesn't count as typing a forward character
+        if (shift && vk == VK_TAB)
+            return false;
+
         // AltGr (Right Alt) produces printable characters ({ } [ ] \ @ | ~ # $) even though Windows also sets LControl
         bool isAltGr = rAlt && !lAlt && !rCtrl;
         if (isAltGr)

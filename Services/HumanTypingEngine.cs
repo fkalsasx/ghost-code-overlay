@@ -71,6 +71,7 @@ public sealed class HumanTypingEngine
     /// (used to erase the typed prefix in real time so text never overlaps!).
     /// </summary>
     public int UserTypedCharsOnCurrentLine => _userTypedCharsOnLine;
+    public int CurrentLineRequiredChars => _currentLineRequiredChars;
 
     public bool CurrentSourceLineHasLeadingIndent =>
         _currentLineStartIndex < _source.Length &&
@@ -124,14 +125,27 @@ public sealed class HumanTypingEngine
 
     public void LoadCode(string code, bool startImmediately = true)
     {
-        // Normalize line endings and strip trailing horizontal spaces so lines always finish cleanly on their last visible char
+        // Normalize line endings, strip trailing horizontal whitespace on every line,
+        // and drop leading/trailing empty lines (while preserving indentation on the first code line!)
         string normalized = (code ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n");
         string[] lines = normalized.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
             lines[i] = lines[i].TrimEnd(' ', '\t');
         }
-        _source = string.Join("\n", lines);
+
+        int firstNonEmpty = 0;
+        while (firstNonEmpty < lines.Length && lines[firstNonEmpty].Length == 0)
+            firstNonEmpty++;
+
+        int lastNonEmpty = lines.Length - 1;
+        while (lastNonEmpty >= firstNonEmpty && lines[lastNonEmpty].Length == 0)
+            lastNonEmpty--;
+
+        _source = firstNonEmpty <= lastNonEmpty
+            ? string.Join("\n", lines[firstNonEmpty..(lastNonEmpty + 1)])
+            : string.Empty;
+
         Restart(startImmediately);
     }
 
@@ -237,7 +251,7 @@ public sealed class HumanTypingEngine
     /// </summary>
     public void NotifyUserTypingKey(bool isWhitespaceKey)
     {
-        if (_source.Length == 0) return;
+        if (!IsRunning || _source.Length == 0) return;
 
         // Ignore leading indentation spaces/tabs before the user starts typing actual code chars on this line
         if (_userTypedCharsOnLine == 0 && isWhitespaceKey)
@@ -266,7 +280,7 @@ public sealed class HumanTypingEngine
 
     public void NotifyUserBackspace()
     {
-        if (_userTypedCharsOnLine <= 0) return;
+        if (!IsRunning || _userTypedCharsOnLine <= 0) return;
         _userTypedCharsOnLine--;
 
         if (IsWaitingForNextLine)
@@ -285,7 +299,7 @@ public sealed class HumanTypingEngine
     /// </summary>
     public void SyncFromActualEditorTextBeforeCaret(string typedBeforeCaret)
     {
-        if (_source.Length == 0) return;
+        if (!IsRunning || _source.Length == 0) return;
 
         string typedTrimmed = typedBeforeCaret.TrimStart(' ', '\t');
         if (typedTrimmed.Length == 0)
@@ -385,29 +399,32 @@ public sealed class HumanTypingEngine
         AdvanceToNextLine(fromAutoTrigger: false);
     }
 
+    private void CompleteOrLoop()
+    {
+        if (LoopEnabled)
+        {
+            Restart(true);
+            return;
+        }
+
+        // Clear completed ghost line completely so nothing stays overlaid on top of finished code!
+        _buffer.Clear();
+        _userTypedCharsOnLine = 0;
+        IsRunning = false;
+        NotifyTextChanged();
+        RunningStateChanged?.Invoke(false);
+        CodeCompleted?.Invoke();
+    }
+
     private void AdvanceToNextLine(bool fromAutoTrigger)
     {
         if (fromAutoTrigger)
             _lastAutoAdvanceUtc = DateTime.UtcNow;
 
-        SetWaitingState(false);
-
         if (_cursorIndex >= _source.Length)
         {
-            if (LoopEnabled)
-            {
-                Restart(true);
-            }
-            else
-            {
-                // Clear completed ghost line completely so nothing stays overlaid on top of finished code!
-                _buffer.Clear();
-                _userTypedCharsOnLine = 0;
-                IsRunning = false;
-                NotifyTextChanged();
-                RunningStateChanged?.Invoke(false);
-                CodeCompleted?.Invoke();
-            }
+            SetWaitingState(false);
+            CompleteOrLoop();
             return;
         }
 
@@ -428,17 +445,21 @@ public sealed class HumanTypingEngine
             break;
         }
 
+        if (_cursorIndex >= _source.Length)
+        {
+            SetWaitingState(false);
+            CompleteOrLoop();
+            return;
+        }
+
         _currentLineStartIndex = _cursorIndex;
         _currentLineRequiredChars = ComputeSourceLineTrimmedLength(_currentLineStartIndex);
         _userTypedCharsOnLine = 0;
+
+        // Fire waiting=false AFTER _currentLineIndex updates so the dock status badge immediately shows the NEW line number!
+        SetWaitingState(false);
         NotifyTextChanged();
         LineAdvanced?.Invoke(_currentLineIndex, 1);
-
-        if (_cursorIndex >= _source.Length)
-        {
-            EnterLineWaitState();
-            return;
-        }
 
         ScheduleNext(fromAutoTrigger ? 180 : 65);
     }
@@ -522,6 +543,7 @@ public sealed class HumanTypingEngine
             {
                 IsRunning = false;
                 RunningStateChanged?.Invoke(false);
+                CodeCompleted?.Invoke();
             }
             return;
         }

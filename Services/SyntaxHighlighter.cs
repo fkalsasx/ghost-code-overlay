@@ -205,16 +205,45 @@ public static class SyntaxHighlighter
     private static void UpdateBlockCommentStateOnly(string line, ref bool inBlockComment)
     {
         int i = 0;
-        while (i < line.Length - 1)
+        int len = line.Length;
+        while (i < len)
         {
             if (inBlockComment)
             {
-                if (line[i] == '*' && line[i + 1] == '/') { inBlockComment = false; i += 2; continue; }
+                if (i + 1 < len && line[i] == '*' && line[i + 1] == '/')
+                {
+                    inBlockComment = false;
+                    i += 2;
+                    continue;
+                }
+                i++;
+                continue;
             }
-            else
+
+            char c = line[i];
+            if (c == '/' && i + 1 < len && line[i + 1] == '/')
+                return;
+
+            if (c == '/' && i + 1 < len && line[i + 1] == '*')
             {
-                if (line[i] == '/' && line[i + 1] == '*') { inBlockComment = true; i += 2; continue; }
+                inBlockComment = true;
+                i += 2;
+                continue;
             }
+
+            if (c is '"' or '\'' or '`')
+            {
+                char quote = c;
+                i++;
+                while (i < len)
+                {
+                    if (line[i] == '\\' && i + 1 < len) { i += 2; continue; }
+                    if (line[i] == quote) { i++; break; }
+                    i++;
+                }
+                continue;
+            }
+
             i++;
         }
     }
@@ -310,6 +339,25 @@ public static class SyntaxHighlighter
 
             if (c is '"' or '\'' or '`')
             {
+                // Detect Rust lifetimes (&'a str, <'static>, +'a) so single ' doesn't consume the rest of the line as a string
+                if (c == '\'' && i + 1 < len && (char.IsLetter(line[i + 1]) || line[i + 1] == '_'))
+                {
+                    bool isCharLiteral = (i + 2 < len && line[i + 2] == '\'')
+                                      || (i + 3 < len && line[i + 1] == '\\' && line[i + 3] == '\'');
+                    int prevIdx = i - 1;
+                    while (prevIdx >= 0 && line[prevIdx] == ' ') prevIdx--;
+                    bool rustLifetimeContext = prevIdx >= 0 && line[prevIdx] is '&' or '<' or '+' or ',';
+
+                    if (!isCharLiteral && rustLifetimeContext)
+                    {
+                        int ltStart = i;
+                        i++;
+                        while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
+                        AddRunMasked(inlines, line, ltStart, i, eraseEnd, stripPrefix, pal.Type);
+                        continue;
+                    }
+                }
+
                 int start = i;
                 char quote = c;
                 i++;

@@ -99,6 +99,9 @@ public static class CaretTracker
     [DllImport("user32.dll")]
     private static extern bool IsHungAppWindow(IntPtr hWnd);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
     [DllImport("oleacc.dll")]
     private static extern int AccessibleObjectFromWindow(
         IntPtr hwnd,
@@ -122,7 +125,7 @@ public static class CaretTracker
     {
         IntPtr fg = GetForegroundWindow();
         if (fg == IntPtr.Zero) return IntPtr.Zero;
-        GetWindowThreadProcessId(fg, out uint pid);
+        if (GetWindowThreadProcessId(fg, out uint pid) == 0) return IntPtr.Zero;
         return pid == (uint)SelfProcessId ? IntPtr.Zero : fg;
     }
 
@@ -141,7 +144,7 @@ public static class CaretTracker
         IntPtr fg = GetForegroundWindow();
         uint fgPid = 0;
         if (fg != IntPtr.Zero)
-            GetWindowThreadProcessId(fg, out fgPid);
+            _ = GetWindowThreadProcessId(fg, out fgPid);
 
         bool fgIsSelf = !allowSelfWindowForTesting && fgPid == (uint)SelfProcessId;
 
@@ -375,6 +378,12 @@ public static class CaretTracker
         if (!elemBounds.IsEmpty && (topPx < elemBounds.Top - 50 || topPx > elemBounds.Bottom + 50))
             return false;
 
+        // If UIA reports empty prefix text even though the caret is clearly to the right of line start,
+        // this editor's virtualized UIA TextPattern is not exposing line text -> return null so we don't
+        // falsely wipe keyboard-tracked progress every 120ms and flash ghost text over typed characters!
+        if (string.IsNullOrEmpty(typedBeforeCaret) && !caretPx.IsEmpty && !linePx.IsEmpty && caretPx.Left > linePx.Left + 4.0)
+            typedBeforeCaret = null;
+
         location = new CodeLineLocation(
             CaretX: caretRightPx / scaleX,
             LineLeftX: lineLeftPx / scaleX,
@@ -472,27 +481,41 @@ public static class CaretTracker
     private static IntPtr FindTopmostCodeEditorWindow()
     {
         IntPtr found = IntPtr.Zero;
-        var checkedPids = new HashSet<uint>();
+        var pidIsEditor = new Dictionary<uint, bool>();
 
         EnumWindows((hwnd, _) =>
         {
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsHungAppWindow(hwnd))
                 return true;
 
-            GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0 || pid == (uint)SelfProcessId || !checkedPids.Add(pid))
+            // Skip tiny floating tooltips, IME popups, and zero-size helper windows
+            if (!GetWindowRect(hwnd, out RECT rc)
+                || (rc.Right - rc.Left) < 200
+                || (rc.Bottom - rc.Top) < 120)
                 return true;
 
-            try
+            if (GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid == 0 || pid == (uint)SelfProcessId)
+                return true;
+
+            if (!pidIsEditor.TryGetValue(pid, out bool isEditor))
             {
-                using var proc = Process.GetProcessById((int)pid);
-                if (KnownEditorProcesses.Contains(proc.ProcessName))
+                try
                 {
-                    found = hwnd;
-                    return false;
+                    using var proc = Process.GetProcessById((int)pid);
+                    isEditor = KnownEditorProcesses.Contains(proc.ProcessName);
                 }
+                catch
+                {
+                    isEditor = false;
+                }
+                pidIsEditor[pid] = isEditor;
             }
-            catch { }
+
+            if (isEditor)
+            {
+                found = hwnd;
+                return false;
+            }
 
             return true;
         }, IntPtr.Zero);

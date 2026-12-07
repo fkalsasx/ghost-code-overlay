@@ -47,7 +47,7 @@ Recording a live-coding YouTube tutorial, teaching a live class, or presenting c
 
 - **🛡️ Ironclad Capture Shield (`WDA_EXCLUDEFROMCAPTURE`):**
   - Applied in `OnSourceInitialized` **before the very first frame renders** (zero 1-frame startup flash).
-  - Protected across **every window** (inline ghost layer, corner control dock, and built-in code editor).
+  - Protected across **every surface** — inline ghost layer, corner control dock, code editor, verification dashboard, **and all WPF dropdown popups & tooltips**.
   - Backed by a **1-second fail-closed watchdog**: if Windows DWM, DPI, or a GPU driver reset ever drops affinity, it immediately re-locks `0x11` or auto-hides the surface.
   - Hidden from `Alt+Tab`, `Win+Tab` Task View, and Taskbar live thumbnails (`WS_EX_TOOLWINDOW`).
 - **🎯 3-Tier Live Code-Line & Caret Tracking:**
@@ -149,9 +149,10 @@ GhostCodeOverlay ships with two built-in empirical verification harnesses you ca
 # 1. Verifies WDA_EXCLUDEFROMCAPTURE (0x11) + Watchdog on your OS build
 .\bin\Release\net8.0-windows\GhostCodeOverlay.exe --self-test
 
-# 2. Runs a 40-step live QA suite against a real multiline editor
-#    (moving caret, Backspace, AltGr international keys, UIA prefix safety,
-#     settings persistence, stale-Y rejection, auto-indent, & static-caret no-slide)
+# 2. Runs a 70-step live QA suite against a real multiline editor
+#    (moving caret, fast-typer ahead of animation, Backspace, AltGr/Win/Shift+Tab keys,
+#     UIA prefix safety, Pause isolation, WPF Popup 0x11 shield, multi-monitor bounds,
+#     atomic settings persistence, stale-Y rejection, auto-indent, & static-caret no-slide)
 .\bin\Release\net8.0-windows\GhostCodeOverlay.exe --test-all
 ```
 

@@ -1,6 +1,7 @@
 <Application x:Class="GhostCodeOverlay.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:native="clr-namespace:GhostCodeOverlay.Native">
     <Application.Resources>
         <!-- Refined Glassmorphic Action Button -->
         <Style x:Key="HudButton" TargetType="Button">
@@ -271,7 +272,8 @@
                                    IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="True"
                                    Focusable="False"
-                                   PopupAnimation="Fade">
+                                   PopupAnimation="Fade"
+                                   native:Win32Helper.ExcludePopupFromCapture="True">
                                 <Border Background="#F80B1120"
                                         BorderBrush="#6638BDF8"
                                         BorderThickness="1"

@@ -99,6 +99,14 @@ public static class UiStrings
     public static string CursorSourceWord => L("Cursor", "Fare", "Maus", "Cursor", "Curseur", "Курсор");
     public static string LangPillLabel => $"🌐 {CurrentCode}";
 
+    public static string TooltipPlayPause => L("Pause / Resume (F6 / Alt+P)", "Duraklat / Devam (F6 / Alt+P)", "Pause / Fortsetzen (F6 / Alt+P)", "Pausa / Reanudar (F6 / Alt+P)", "Pause / Reprendre (F6 / Alt+P)", "Пауза / Продолжить (F6 / Alt+P)");
+    public static string TooltipNextLine => L("Next Line (Enter / F2 / Alt+N)", "Sonraki Satır (Enter / F2 / Alt+N)", "Nächste Zeile (Enter / F2 / Alt+N)", "Siguiente línea (Enter / F2 / Alt+N)", "Ligne suivante (Entrée / F2 / Alt+N)", "Следующая строка (Enter / F2 / Alt+N)");
+    public static string TooltipRestart => L("Restart from Line 1 (Alt+R)", "Baştan Başlat (Alt+R)", "Neu starten (Alt+R)", "Reiniciar desde Línea 1 (Alt+R)", "Redémarrer (Alt+R)", "Сначала (Alt+R)");
+    public static string TooltipSpeedDown => L("Slower (F7)", "Yavaşlat (F7)", "Langsamer (F7)", "Más lento (F7)", "Plus lent (F7)", "Медленнее (F7)");
+    public static string TooltipSpeedUp => L("Faster (F8)", "Hızlandır (F8)", "Schneller (F8)", "Más rápido (F8)", "Plus rapide (F8)", "Быстрее (F8)");
+    public static string TooltipPaste => L("Load from Clipboard (Alt+V)", "Panodan Kod Yükle (Alt+V)", "Aus Zwischenablage laden (Alt+V)", "Cargar del portapapeles (Alt+V)", "Charger du presse-papiers (Alt+V)", "Загрузить из буфера (Alt+V)");
+    public static string TooltipSettings => L("Settings & Themes", "Ayarlar & Temalar", "Einstellungen & Designs", "Ajustes y temas", "Paramètres et thèmes", "Настройки и темы");
+
     // Settings Drawer
     public static string SpeedLabel => L("Typing Speed", "Yazma Hızı", "Schreibtempo", "Velocidad", "Vitesse", "Скорость");
     public static string OpacityLabel => L("Text Opacity", "Kod Opaklığı", "Text-Deckkraft", "Opacidad texto", "Opacité texte", "Прозрачность");

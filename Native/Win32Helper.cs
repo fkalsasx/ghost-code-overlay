@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
@@ -88,6 +89,40 @@ public static class Win32Helper
     [DllImport("gdi32.dll")]
     private static extern bool DeleteDC(IntPtr hdc);
 
+    private const uint MONITOR_DEFAULTTONULL = 0x00000000;
+    private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
     private const uint SRCCOPY = 0x00CC0020;
     private const uint CAPTUREBLT = 0x40000000;
 
@@ -101,9 +136,9 @@ public static class Win32Helper
     private static void SetWindowLongPtr(IntPtr hWnd, int nIndex, long value)
     {
         if (IntPtr.Size == 8)
-            SetWindowLongPtr64(hWnd, nIndex, new IntPtr(value));
+            _ = SetWindowLongPtr64(hWnd, nIndex, new IntPtr(value));
         else
-            SetWindowLong32(hWnd, nIndex, unchecked((int)value));
+            _ = SetWindowLong32(hWnd, nIndex, unchecked((int)value));
     }
 
     /// <summary>
@@ -124,6 +159,11 @@ public static class Win32Helper
     public static (bool Success, uint ActiveAffinity, int LastError) ApplyCaptureExclusion(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
+        return ApplyCaptureExclusion(hwnd);
+    }
+
+    public static (bool Success, uint ActiveAffinity, int LastError) ApplyCaptureExclusion(IntPtr hwnd)
+    {
         if (hwnd == IntPtr.Zero)
             return (false, 0, -1);
 
@@ -131,6 +171,118 @@ public static class Win32Helper
         int err = ok ? 0 : Marshal.GetLastWin32Error();
         GetWindowDisplayAffinity(hwnd, out uint activeAffinity);
         return (ok && activeAffinity == WDA_EXCLUDEFROMCAPTURE, activeAffinity, err);
+    }
+
+    public static readonly DependencyProperty ExcludePopupFromCaptureProperty =
+        DependencyProperty.RegisterAttached(
+            "ExcludePopupFromCapture",
+            typeof(bool),
+            typeof(Win32Helper),
+            new PropertyMetadata(false, OnExcludePopupFromCaptureChanged));
+
+    public static void SetExcludePopupFromCapture(DependencyObject d, bool value) =>
+        d.SetValue(ExcludePopupFromCaptureProperty, value);
+
+    public static bool GetExcludePopupFromCapture(DependencyObject d) =>
+        (bool)d.GetValue(ExcludePopupFromCaptureProperty);
+
+    private static void OnExcludePopupFromCaptureChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is Popup popup)
+        {
+            popup.Opened -= OnShieldedPopupOpened;
+            if ((bool)e.NewValue)
+                popup.Opened += OnShieldedPopupOpened;
+        }
+    }
+
+    private static void OnShieldedPopupOpened(object? sender, EventArgs e)
+    {
+        if (sender is Popup popup)
+            ProtectPopupVisual(popup.Child);
+    }
+
+    /// <summary>
+    /// Shields a WPF Popup or ToolTip HWND with WDA_EXCLUDEFROMCAPTURE (0x11) + WS_EX_TOOLWINDOW
+    /// so ComboBox dropdowns and tooltips can NEVER leak into OBS or live screen sharing.
+    /// </summary>
+    public static bool ProtectPopupVisual(System.Windows.Media.Visual? visual)
+    {
+        if (visual == null) return false;
+        if (PresentationSource.FromVisual(visual) is not HwndSource source || source.Handle == IntPtr.Zero)
+            return false;
+
+        HideFromAltTab(source.Handle);
+        var (ok, _, _) = ApplyCaptureExclusion(source.Handle);
+        return ok;
+    }
+
+    public static bool IsHwndCaptureExcluded(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        return GetWindowDisplayAffinity(hwnd, out uint affinity) && affinity == WDA_EXCLUDEFROMCAPTURE;
+    }
+
+    /// <summary>
+    /// Returns true ONLY if the specified DIP coordinate actually lies inside an active monitor.
+    /// Prevents restoring saved windows into empty dead zones of L-shaped or disconnected multi-monitor layouts!
+    /// </summary>
+    public static bool IsPointOnAnyMonitorDip(double dipX, double dipY, double scaleX, double scaleY)
+    {
+        if (double.IsNaN(dipX) || double.IsNaN(dipY) || double.IsInfinity(dipX) || double.IsInfinity(dipY))
+            return false;
+
+        if (scaleX <= 0.1) scaleX = 1.0;
+        if (scaleY <= 0.1) scaleY = 1.0;
+
+        try
+        {
+            var pt = new POINT
+            {
+                X = (int)Math.Round(dipX * scaleX),
+                Y = (int)Math.Round(dipY * scaleY)
+            };
+            return MonitorFromPoint(pt, MONITOR_DEFAULTTONULL) != IntPtr.Zero;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Returns the work area (in WPF DIPs) of the monitor containing the specified DIP point.
+    /// Prevents multi-monitor setups from clamping windows back to the primary monitor or bleeding across seams.
+    /// </summary>
+    public static Rect GetMonitorWorkAreaDip(double dipX, double dipY, double scaleX, double scaleY)
+    {
+        if (scaleX <= 0.1) scaleX = 1.0;
+        if (scaleY <= 0.1) scaleY = 1.0;
+
+        try
+        {
+            var pt = new POINT
+            {
+                X = (int)Math.Round(dipX * scaleX),
+                Y = (int)Math.Round(dipY * scaleY)
+            };
+            IntPtr hMon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            if (hMon != IntPtr.Zero)
+            {
+                var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(hMon, ref info))
+                {
+                    double left = info.rcWork.Left / scaleX;
+                    double top = info.rcWork.Top / scaleY;
+                    double width = Math.Max(100, (info.rcWork.Right - info.rcWork.Left) / scaleX);
+                    double height = Math.Max(100, (info.rcWork.Bottom - info.rcWork.Top) / scaleY);
+                    return new Rect(left, top, width, height);
+                }
+            }
+        }
+        catch { }
+
+        return SystemParameters.WorkArea;
     }
 
     /// <summary>
@@ -157,6 +309,11 @@ public static class Win32Helper
     public static void HideFromAltTab(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
+        HideFromAltTab(hwnd);
+    }
+
+    public static void HideFromAltTab(IntPtr hwnd)
+    {
         if (hwnd == IntPtr.Zero) return;
 
         long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
@@ -285,7 +442,7 @@ public static class Win32Helper
             if (old != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, old);
             if (hBmp != IntPtr.Zero) DeleteObject(hBmp);
             if (memDc != IntPtr.Zero) DeleteDC(memDc);
-            ReleaseDC(IntPtr.Zero, screenDc);
+            _ = ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 
@@ -322,7 +479,7 @@ public static class Win32Helper
             if (old != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, old);
             if (bmp != IntPtr.Zero) DeleteObject(bmp);
             if (memDc != IntPtr.Zero) DeleteDC(memDc);
-            ReleaseDC(IntPtr.Zero, screenDc);
+            _ = ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 }

@@ -11,6 +11,21 @@ namespace GhostCodeOverlay;
 
 public partial class ControlDockWindow : Window
 {
+    private static readonly SolidColorBrush ShieldOkDotBrush = Freeze("#4ADE80");
+    private static readonly SolidColorBrush ShieldFailDotBrush = Freeze("#F87171");
+    private static readonly SolidColorBrush ShieldOkTextBrush = Freeze("#86EFAC");
+    private static readonly SolidColorBrush ShieldFailTextBrush = Freeze("#FCA5A5");
+
+    private static readonly SolidColorBrush FinderOkBgBrush = Freeze("#2A10B981");
+    private static readonly SolidColorBrush FinderOkBorderBrush = Freeze("#7734D399");
+    private static readonly SolidColorBrush FinderOkFgBrush = Freeze("#6EE7B7");
+    private static readonly SolidColorBrush FinderSearchBgBrush = Freeze("#26F59E0B");
+    private static readonly SolidColorBrush FinderSearchBorderBrush = Freeze("#77F59E0B");
+    private static readonly SolidColorBrush FinderSearchFgBrush = Freeze("#FDE68A");
+
+    private static readonly SolidColorBrush StatusWaitBgBrush = Freeze("#3838BDF8");
+    private static readonly SolidColorBrush StatusNormalBgBrush = Freeze("#2438BDF8");
+
     private readonly MainWindow _overlay;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _shieldWatchdog;
@@ -18,6 +33,20 @@ public partial class ControlDockWindow : Window
     private bool _isHiddenByUser;
     private bool _lastFinderLocked;
     private string _lastFinderMethod = string.Empty;
+    private string _lastNextLinePreview = string.Empty;
+    private int _lastLineNum = 1;
+    private int _lastTotalLines = 1;
+    private bool _lastIsWaiting;
+    private int _lastTypedChars;
+    private int _lastTargetChars = 1;
+    private bool _lastAutoAdvance;
+
+    private static SolidColorBrush Freeze(string hex)
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        b.Freeze();
+        return b;
+    }
 
     public ControlDockWindow(MainWindow overlay)
     {
@@ -127,33 +156,55 @@ public partial class ControlDockWindow : Window
 
     private void RestoreOrPositionTopRight(AppSettings s)
     {
-        double vsLeft = SystemParameters.VirtualScreenLeft;
-        double vsTop = SystemParameters.VirtualScreenTop;
-        double vsRight = vsLeft + SystemParameters.VirtualScreenWidth;
-        double vsBottom = vsTop + SystemParameters.VirtualScreenHeight;
-
+        var (scaleX, scaleY) = CaretTracker.GetDpiScale(this);
         if (s.DockLeft.HasValue && s.DockTop.HasValue
-            && s.DockLeft.Value >= vsLeft - 40 && s.DockLeft.Value <= vsRight - 80
-            && s.DockTop.Value >= vsTop && s.DockTop.Value <= vsBottom - 40)
+            && Win32Helper.IsPointOnAnyMonitorDip(s.DockLeft.Value + 40.0, s.DockTop.Value + 20.0, scaleX, scaleY))
         {
             Left = s.DockLeft.Value;
             Top = s.DockTop.Value;
+            ClampInsideWorkArea();
             return;
         }
 
+        PositionPrimaryTopRight();
+    }
+
+    private void PositionPrimaryTopRight()
+    {
         var wa = SystemParameters.WorkArea;
-        Left = Math.Max(12, wa.Right - ActualWidth - 16);
+        Left = Math.Max(wa.Left + 12, wa.Right - ActualWidth - 16);
         Top = wa.Top + 12;
+    }
+
+    public void EnsureVisibleOnMonitor()
+    {
+        if (!IsLoaded) return;
+        Win32Helper.EnsureCaptureExclusionActive(this);
+
+        var (scaleX, scaleY) = CaretTracker.GetDpiScale(this);
+        if (!Win32Helper.IsPointOnAnyMonitorDip(Left + (ActualWidth * 0.5), Top + 20.0, scaleX, scaleY))
+        {
+            PositionPrimaryTopRight();
+            return;
+        }
+
+        ClampInsideWorkArea();
     }
 
     private void ClampInsideWorkArea()
     {
         UpdateLayout();
-        var wa = SystemParameters.WorkArea;
+        var (scaleX, scaleY) = CaretTracker.GetDpiScale(this);
+        Rect wa = Win32Helper.GetMonitorWorkAreaDip(Left + (ActualWidth * 0.5), Top + 20.0, scaleX, scaleY);
+
         if (Top + ActualHeight > wa.Bottom - 8)
             Top = Math.Max(wa.Top + 8, wa.Bottom - ActualHeight - 8);
+        if (Top < wa.Top + 4)
+            Top = wa.Top + 4;
         if (Left + ActualWidth > wa.Right - 8)
             Left = Math.Max(wa.Left + 8, wa.Right - ActualWidth - 8);
+        if (Left < wa.Left + 4)
+            Left = wa.Left + 4;
     }
 
     public void ApplyLanguage()
@@ -189,6 +240,16 @@ public partial class ControlDockWindow : Window
         HotkeysSummaryText.Text = fKeys ? UiStrings.HotkeysSummaryF : UiStrings.HotkeysSummaryAlt;
         TopLangBtn.Content = UiStrings.LangPillLabel;
 
+        PlayPauseBtn.ToolTip = UiStrings.TooltipPlayPause;
+        NextLineBtn.ToolTip = UiStrings.TooltipNextLine;
+        RestartBtn.ToolTip = UiStrings.TooltipRestart;
+        SpeedDownBtn.ToolTip = UiStrings.TooltipSpeedDown;
+        SpeedUpBtn.ToolTip = UiStrings.TooltipSpeedUp;
+        PasteBtn.ToolTip = UiStrings.TooltipPaste;
+        SettingsToggle.ToolTip = UiStrings.TooltipSettings;
+
+        UpdateStatus(_lastLineNum, _lastTotalLines, _lastIsWaiting, _lastTypedChars, _lastTargetChars, _lastAutoAdvance);
+
         bool prevReady = _ready;
         _ready = false;
         LanguageCombo.SelectedIndex = (int)UiStrings.Current;
@@ -218,9 +279,9 @@ public partial class ControlDockWindow : Window
 
     public void UpdateShieldUi(bool ok)
     {
-        ShieldDot.Fill = (Brush)new BrushConverter().ConvertFromString(ok ? "#4ADE80" : "#F87171")!;
+        ShieldDot.Fill = ok ? ShieldOkDotBrush : ShieldFailDotBrush;
         ShieldText.Text = ok ? UiStrings.ShieldActive : UiStrings.ShieldOff;
-        ShieldText.Foreground = (Brush)new BrushConverter().ConvertFromString(ok ? "#86EFAC" : "#FCA5A5")!;
+        ShieldText.Foreground = ok ? ShieldOkTextBrush : ShieldFailTextBrush;
     }
 
     public void UpdateFinderUi(bool locked, string sourceMethod)
@@ -230,29 +291,35 @@ public partial class ControlDockWindow : Window
 
         if (locked)
         {
-            FinderBadge.Background = (Brush)new BrushConverter().ConvertFromString("#2A10B981")!;
-            FinderBadge.BorderBrush = (Brush)new BrushConverter().ConvertFromString("#7734D399")!;
+            FinderBadge.Background = FinderOkBgBrush;
+            FinderBadge.BorderBrush = FinderOkBorderBrush;
             FinderText.Text = $"🎯 {sourceMethod}";
-            FinderText.Foreground = (Brush)new BrushConverter().ConvertFromString("#6EE7B7")!;
+            FinderText.Foreground = FinderOkFgBrush;
         }
         else
         {
-            FinderBadge.Background = (Brush)new BrushConverter().ConvertFromString("#26F59E0B")!;
-            FinderBadge.BorderBrush = (Brush)new BrushConverter().ConvertFromString("#77F59E0B")!;
+            FinderBadge.Background = FinderSearchBgBrush;
+            FinderBadge.BorderBrush = FinderSearchBorderBrush;
             FinderText.Text = UiStrings.Searching;
-            FinderText.Foreground = (Brush)new BrushConverter().ConvertFromString("#FDE68A")!;
+            FinderText.Foreground = FinderSearchFgBrush;
         }
     }
 
     public void UpdateProgressAndPreview(double progress, string nextLinePreview)
     {
+        _lastNextLinePreview = nextLinePreview;
         double clamped = Math.Clamp(progress, 0.0, 1.0);
         if (DockPillBorder.ActualWidth > 20)
             ProgressFill.Width = DockPillBorder.ActualWidth * clamped;
 
-        if (!string.IsNullOrWhiteSpace(nextLinePreview) && SettingsDrawer.Visibility != Visibility.Visible)
+        RefreshNextLinePreviewVisibility();
+    }
+
+    private void RefreshNextLinePreviewVisibility()
+    {
+        if (!string.IsNullOrWhiteSpace(_lastNextLinePreview) && SettingsDrawer.Visibility != Visibility.Visible)
         {
-            NextLineContentText.Text = nextLinePreview;
+            NextLineContentText.Text = _lastNextLinePreview;
             NextLinePreviewBorder.Visibility = Visibility.Visible;
         }
         else
@@ -263,17 +330,24 @@ public partial class ControlDockWindow : Window
 
     public void UpdateStatus(int lineNum, int totalLines, bool isWaiting, int typedChars, int targetChars, bool autoAdvance)
     {
+        _lastLineNum = Math.Max(1, lineNum);
+        _lastTotalLines = Math.Max(1, totalLines);
+        _lastIsWaiting = isWaiting;
+        _lastTypedChars = typedChars;
+        _lastTargetChars = Math.Max(1, targetChars);
+        _lastAutoAdvance = autoAdvance;
+
         if (isWaiting)
         {
             StatusText.Text = autoAdvance
-                ? $"{UiStrings.LineWord} {lineNum}/{totalLines} • ↵ {Math.Min(typedChars, targetChars)}/{targetChars}"
-                : $"{UiStrings.LineWord} {lineNum}/{totalLines} • ↵ Enter";
-            StatusBadge.Background = (Brush)new BrushConverter().ConvertFromString("#3838BDF8")!;
+                ? $"{UiStrings.LineWord} {_lastLineNum}/{_lastTotalLines} • ↵ {Math.Min(typedChars, _lastTargetChars)}/{_lastTargetChars}"
+                : $"{UiStrings.LineWord} {_lastLineNum}/{_lastTotalLines} • ↵ Enter";
+            StatusBadge.Background = StatusWaitBgBrush;
         }
         else
         {
-            StatusText.Text = $"{UiStrings.LineWord} {lineNum}/{totalLines}";
-            StatusBadge.Background = (Brush)new BrushConverter().ConvertFromString("#2438BDF8")!;
+            StatusText.Text = $"{UiStrings.LineWord} {_lastLineNum}/{_lastTotalLines}";
+            StatusBadge.Background = StatusNormalBgBrush;
         }
     }
 
@@ -282,21 +356,23 @@ public partial class ControlDockWindow : Window
 
     public void SyncSpeed(double speed)
     {
+        bool prevReady = _ready;
         _ready = false;
         SpeedSlider.Value = Math.Clamp(speed, SpeedSlider.Minimum, SpeedSlider.Maximum);
         SpeedBadge.Text = $"{SpeedSlider.Value:0.00}x";
         SpeedValText.Text = $"{SpeedSlider.Value:0.00}x";
-        _ready = true;
+        _ready = prevReady;
     }
 
     public void SyncAutoFontAndStep(double fontSize, double lineStep)
     {
+        bool prevReady = _ready;
         _ready = false;
         FontSlider.Value = Math.Clamp(fontSize, FontSlider.Minimum, FontSlider.Maximum);
         FontValText.Text = $"{Math.Round(FontSlider.Value):0}px";
         LineStepSlider.Value = Math.Clamp(lineStep, LineStepSlider.Minimum, LineStepSlider.Maximum);
         LineStepValText.Text = $"{Math.Round(LineStepSlider.Value):0}px";
-        _ready = true;
+        _ready = prevReady;
     }
 
     public void ToggleDockVisibility()
@@ -347,10 +423,10 @@ public partial class ControlDockWindow : Window
     {
         if (e.LeftButton == MouseButtonState.Pressed)
         {
-            DragMove();
+            try { DragMove(); } catch { }
             _overlay.Settings.DockLeft = Left;
             _overlay.Settings.DockTop = Top;
-            _overlay.Settings.Save();
+            _overlay.ScheduleSettingsSave();
         }
     }
 
@@ -370,9 +446,9 @@ public partial class ControlDockWindow : Window
     {
         bool open = SettingsToggle.IsChecked == true;
         SettingsDrawer.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        RefreshNextLinePreviewVisibility();
         if (open)
         {
-            NextLinePreviewBorder.Visibility = Visibility.Collapsed;
             Dispatcher.BeginInvoke(ClampInsideWorkArea, DispatcherPriority.Loaded);
         }
     }

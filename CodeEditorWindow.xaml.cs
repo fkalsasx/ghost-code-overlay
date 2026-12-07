@@ -12,8 +12,6 @@ namespace GhostCodeOverlay;
 
 public partial class CodeEditorWindow : Window
 {
-    private const long MaxCodeFileBytes = 512 * 1024;
-
     public string ResultingCode { get; private set; } = string.Empty;
     public string ResultingLabel { get; private set; } = "custom.code";
     private readonly DispatcherTimer _shieldWatchdog;
@@ -89,7 +87,7 @@ public partial class CodeEditorWindow : Window
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton == MouseButtonState.Pressed)
-            DragMove();
+            try { DragMove(); } catch { }
     }
 
     private void PresetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -113,29 +111,14 @@ public partial class CodeEditorWindow : Window
 
         if (dlg.ShowDialog(this) == true)
         {
-            try
+            if (!MainWindow.TryReadSafeTextFile(dlg.FileName, out string text, out string errToast))
             {
-                var info = new FileInfo(dlg.FileName);
-                if (info.Length > MaxCodeFileBytes)
-                {
-                    MessageBox.Show(this, UiStrings.ToastFileTooLarge, UiStrings.EditorTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                byte[] raw = File.ReadAllBytes(dlg.FileName);
-                if (raw.Take(Math.Min(raw.Length, 4096)).Any(b => b == 0))
-                {
-                    MessageBox.Show(this, UiStrings.ToastFileBinary, UiStrings.EditorTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                CodeInputBox.Text = File.ReadAllText(dlg.FileName);
-                ResultingLabel = Path.GetFileName(dlg.FileName);
+                MessageBox.Show(this, errToast, UiStrings.EditorTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, $"{UiStrings.ToastFileFailed}: {ex.Message}", UiStrings.EditorTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+
+            CodeInputBox.Text = text;
+            ResultingLabel = Path.GetFileName(dlg.FileName);
         }
     }
 

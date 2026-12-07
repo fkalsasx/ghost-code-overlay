@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using GhostCodeOverlay.Native;
 using GhostCodeOverlay.Services;
+using Microsoft.Win32;
 
 namespace GhostCodeOverlay;
 
@@ -18,12 +20,14 @@ public partial class MainWindow : Window
 {
     private const double CaretGapPx = 2.0;
     private const long MaxCodeFileBytes = 512 * 1024;
+    private static readonly SolidColorBrush AlignGuideBrush = CreateFrozenBrush("#220EA5E9");
 
     private readonly HumanTypingEngine _engine = new();
     private readonly DispatcherTimer _caretTimer;
     private readonly DispatcherTimer _shieldWatchdog;
     private readonly DispatcherTimer _lineScannerTimer;
     private readonly DispatcherTimer _keystrokeSnapTimer;
+    private readonly DispatcherTimer _settingsSaveTimer;
 
     private ControlDockWindow? _dock;
     private GlobalHotkeyManager? _hotkeys;
@@ -42,6 +46,8 @@ public partial class MainWindow : Window
     private bool _isMoveAlignMode;
     private bool _isHiddenByHotkey;
     private bool _isClosed;
+    private bool _isModalOpen;
+    private bool _settingsDirty;
     private bool _manualFontOverride;
     private bool _manualLineStepOverride;
     private bool _hasLockedLineOnce;
@@ -103,9 +109,17 @@ public partial class MainWindow : Window
         _keystrokeSnapTimer.Tick += (_, _) =>
         {
             _keystrokeSnapTimer.Stop();
-            if (_isClosed || !_isLiveCaretAttached || !_autoCaretTrack || _isMoveAlignMode || _isHiddenByHotkey || _isTestMode)
+            if (_isClosed || _isModalOpen || !_isLiveCaretAttached || !_autoCaretTrack || _isMoveAlignMode || _isHiddenByHotkey || _isTestMode)
                 return;
             _ = RunCodeLineSearchAsync(deepTreeScan: false, forceSnap: false, reanchorOrigin: false, allowMouseFallback: false, showResultToast: false);
+        };
+
+        // Debounced settings persistence so slider drags never thrash disk I/O
+        _settingsSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        _settingsSaveTimer.Tick += (_, _) =>
+        {
+            _settingsSaveTimer.Stop();
+            FlushPendingSettingsSave();
         };
 
         _engine.TextChanged += OnEngineTextChanged;
@@ -167,9 +181,22 @@ public partial class MainWindow : Window
         LoadInitialCode();
         _caretTimer.Start();
         _lineScannerTimer.Start();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         _ = RunCodeLineSearchAsync(deepTreeScan: true, forceSnap: true, reanchorOrigin: true, allowMouseFallback: false, showResultToast: false);
         _dock.ShowToast(UiStrings.ToastSearchingStartup);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (_isClosed) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_isClosed) return;
+            Win32Helper.EnsureCaptureExclusionActive(this);
+            UpdateDynamicWrapBounds();
+            _dock?.EnsureVisibleOnMonitor();
+        });
     }
 
     private void ApplyPersistedSettings()
@@ -251,17 +278,53 @@ public partial class MainWindow : Window
         UpdateDynamicWrapBounds();
     }
 
+    private static SolidColorBrush CreateFrozenBrush(string hex)
+    {
+        var b = (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+        b.Freeze();
+        return b;
+    }
+
+    public void ScheduleSettingsSave()
+    {
+        if (_isTestMode || _isClosed) return;
+        _settingsDirty = true;
+        _settingsSaveTimer.Stop();
+        _settingsSaveTimer.Start();
+    }
+
+    public void FlushPendingSettingsSave()
+    {
+        _settingsSaveTimer.Stop();
+        if (_isTestMode || !_settingsDirty) return;
+        _settingsDirty = false;
+        Settings.Save();
+    }
+
     /// <summary>
-    /// Keeps long ghost code lines constrained cleanly to the remaining screen width to the right
-    /// of Left so long lines wrap cleanly instead of clipping off-screen or cramming!
+    /// Keeps long ghost code lines constrained cleanly to the remaining width of the CURRENT monitor
+    /// to the right of Left so long lines wrap cleanly instead of clipping or bleeding onto a second display!
     /// </summary>
     private void UpdateDynamicWrapBounds()
     {
         if (_isClosed) return;
-        double screenRight = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth;
-        double available = Math.Clamp(screenRight - Left - 20.0, 220.0, 1100.0);
+        var (scaleX, scaleY) = CaretTracker.GetDpiScale(this);
+        Rect monitorWork = Win32Helper.GetMonitorWorkAreaDip(Left + 40.0, Top + 10.0, scaleX, scaleY);
+        double available = Math.Clamp(monitorWork.Right - Left - 20.0, 220.0, 1100.0);
         Width = available;
         GhostPillBorder.MaxWidth = available;
+    }
+
+    private void ResetOverlayToAnchor()
+    {
+        _guardUntilUtc = DateTime.MinValue;
+        _guardedMinTopY = double.NegativeInfinity;
+        _editorCaretIsIndented = false;
+        _lastLiveCaretX = double.NaN;
+        _currentLineOriginX = _anchorX;
+        Left = _anchorX;
+        Top = _anchorY;
+        UpdateDynamicWrapBounds();
     }
 
     private string ComputeStrippedPrefixString()
@@ -333,7 +396,7 @@ public partial class MainWindow : Window
         _engine.LoadCode(CodePresets.All[0].Content, startImmediately: true);
     }
 
-    private static bool TryReadSafeTextFile(string path, out string content, out string errorToast)
+    internal static bool TryReadSafeTextFile(string path, out string content, out string errorToast)
     {
         content = string.Empty;
         errorToast = UiStrings.ToastFileFailed;
@@ -341,6 +404,9 @@ public partial class MainWindow : Window
         try
         {
             var info = new FileInfo(path);
+            if (!info.Exists)
+                return false;
+
             if (info.Length > MaxCodeFileBytes)
             {
                 errorToast = UiStrings.ToastFileTooLarge;
@@ -348,13 +414,26 @@ public partial class MainWindow : Window
             }
 
             byte[] raw = File.ReadAllBytes(path);
-            if (raw.Take(Math.Min(raw.Length, 4096)).Any(b => b == 0))
+            bool hasUtf16LeBom = raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE;
+            bool hasUtf16BeBom = raw.Length >= 2 && raw[0] == 0xFE && raw[1] == 0xFF;
+
+            // Only apply the null-byte binary check to non-UTF-16 files so valid UTF-16 source files load cleanly!
+            if (!hasUtf16LeBom && !hasUtf16BeBom)
             {
-                errorToast = UiStrings.ToastFileBinary;
-                return false;
+                int probeLen = Math.Min(raw.Length, 4096);
+                for (int i = 0; i < probeLen; i++)
+                {
+                    if (raw[i] == 0)
+                    {
+                        errorToast = UiStrings.ToastFileBinary;
+                        return false;
+                    }
+                }
             }
 
-            content = File.ReadAllText(path);
+            using var ms = new MemoryStream(raw, writable: false);
+            using var reader = new StreamReader(ms, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            content = reader.ReadToEnd();
             return true;
         }
         catch
@@ -379,7 +458,7 @@ public partial class MainWindow : Window
 
     private void OnLineScannerTick(object? sender, EventArgs e)
     {
-        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode || !_autoCaretTrack) return;
+        if (_isClosed || _isModalOpen || _isHiddenByHotkey || _isMoveAlignMode || !_autoCaretTrack) return;
 
         IntPtr ext = CaretTracker.GetForegroundExternalWindow();
         if (ext != IntPtr.Zero)
@@ -564,12 +643,18 @@ public partial class MainWindow : Window
 
     public void SnapToActiveLineNow(bool allowMouseFallback = true)
     {
+        if (_isModalOpen) return;
+        _guardUntilUtc = DateTime.MinValue;
+        _guardedMinTopY = double.NegativeInfinity;
         _ = RunCodeLineSearchAsync(deepTreeScan: true, forceSnap: true, reanchorOrigin: true, allowMouseFallback: allowMouseFallback, showResultToast: true);
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _settingsSaveTimer.Stop();
+        FlushPendingSettingsSave();
         _keystrokeSnapTimer.Stop();
         _lineScannerTimer.Stop();
         _shieldWatchdog.Stop();
@@ -582,7 +667,14 @@ public partial class MainWindow : Window
 
     public void CloseApplication()
     {
-        if (!_isTestMode) Settings.Save();
+        _settingsSaveTimer.Stop();
+        if (!_isTestMode)
+        {
+            _settingsDirty = false;
+            Settings.Save();
+        }
+        _keyMonitor?.Dispose();
+        _hotkeys?.Dispose();
         Application.Current.Shutdown();
     }
 
@@ -649,6 +741,7 @@ public partial class MainWindow : Window
 
     public void SetMoveAlignMode(bool enable)
     {
+        if (_isModalOpen && enable) return;
         _isMoveAlignMode = enable;
         _dock?.UpdateMoveState(enable);
 
@@ -657,7 +750,7 @@ public partial class MainWindow : Window
             _isLiveCaretAttached = false;
             _lastLiveCaretX = double.NaN;
             Win32Helper.SetClickThrough(this, false);
-            AlignGuideBorder.Background = (Brush)new BrushConverter().ConvertFromString("#220EA5E9")!;
+            AlignGuideBorder.Background = AlignGuideBrush;
             AlignGuideBorder.BorderThickness = new Thickness(1);
             AlignHintBadge.Visibility = Visibility.Visible;
             Activate();
@@ -665,6 +758,8 @@ public partial class MainWindow : Window
         }
         else
         {
+            _guardUntilUtc = DateTime.MinValue;
+            _guardedMinTopY = double.NegativeInfinity;
             _anchorX = Left;
             _anchorY = Top;
             _editorColumnZeroX = Left;
@@ -674,6 +769,7 @@ public partial class MainWindow : Window
             AlignGuideBorder.BorderThickness = new Thickness(0);
             AlignHintBadge.Visibility = Visibility.Collapsed;
             Win32Helper.SetClickThrough(this, true);
+            UpdateDynamicWrapBounds();
             RenderCurrentCode();
             _dock?.ShowToast(UiStrings.ToastMoveLocked);
         }
@@ -681,12 +777,14 @@ public partial class MainWindow : Window
 
     private void NudgePosition(double dx, double dy)
     {
+        if (_isModalOpen) return;
         Left += dx;
         Top += dy;
         _anchorX = Left;
         _anchorY = Top;
         if (!double.IsNaN(_editorColumnZeroX)) _editorColumnZeroX += dx;
         if (!double.IsNaN(_currentLineOriginX)) _currentLineOriginX += dx;
+        UpdateDynamicWrapBounds();
     }
 
     private void AlignSurface_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -694,11 +792,12 @@ public partial class MainWindow : Window
         if (!_isMoveAlignMode) return;
         if (e.LeftButton == MouseButtonState.Pressed)
         {
-            DragMove();
+            try { DragMove(); } catch { }
             _anchorX = Left;
             _anchorY = Top;
             _editorColumnZeroX = Left;
             _currentLineOriginX = Left;
+            UpdateDynamicWrapBounds();
         }
     }
 
@@ -716,7 +815,17 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!_singleLineMode || _isClosed) return;
+            if (_isClosed) return;
+
+            _dock?.UpdateStatus(
+                newLineIndex + 1,
+                _engine.TotalLines,
+                _engine.IsWaitingForNextLine,
+                _engine.UserTypedCharsOnCurrentLine,
+                _engine.CurrentLineRequiredChars,
+                _engine.AutoAdvanceWhenLineTyped);
+
+            if (!_singleLineMode) return;
 
             if (newLineIndex == 0 && linesStepped == 0)
             {
@@ -727,6 +836,7 @@ public partial class MainWindow : Window
                 _currentLineOriginX = _anchorX + (_isLiveCaretAttached ? CaretGapPx : 0);
                 Left = _currentLineOriginX;
                 Top = _anchorY;
+                UpdateDynamicWrapBounds();
                 return;
             }
 
@@ -766,6 +876,11 @@ public partial class MainWindow : Window
         _latestFullText = fullText;
         _latestLineText = currentLineText;
         _caretVisible = true;
+
+        // Keep stationary Left synced even when a fast typist types ahead of the ghost animation!
+        if (_singleLineMode && _eraseTypedPrefix && _engine.UserTypedCharsOnCurrentLine > 0)
+            UpdateStationarySuffixLeft();
+
         RenderCurrentCode();
         _dock?.UpdateProgressAndPreview(progress, _engine.NextUpcomingLinePreview);
         if (!_singleLineMode)
@@ -840,24 +955,28 @@ public partial class MainWindow : Window
 
     public void TogglePauseAction()
     {
+        if (_isModalOpen) return;
         _engine.TogglePause();
         _dock?.ShowToast(_engine.IsRunning ? UiStrings.ToastResumed : UiStrings.ToastPaused);
     }
 
-    public void NextLineManual() => _engine.AdvanceNextLineManual();
+    public void NextLineManual()
+    {
+        if (_isModalOpen) return;
+        _engine.AdvanceNextLineManual();
+    }
 
     public void RestartAction()
     {
-        Left = _anchorX;
-        Top = _anchorY;
-        _currentLineOriginX = _anchorX;
-        _lastLiveCaretX = double.NaN;
+        if (_isModalOpen) return;
+        ResetOverlayToAnchor();
         _engine.Restart(startImmediately: true);
         _dock?.ShowToast(UiStrings.ToastRestarted);
     }
 
     public void ToggleMasterVisibility()
     {
+        if (_isModalOpen) return;
         if (_isHiddenByHotkey)
         {
             _isHiddenByHotkey = false;
@@ -890,7 +1009,7 @@ public partial class MainWindow : Window
         double clamped = Math.Clamp(speed, 0.20, 3.0);
         _engine.SpeedMultiplier = clamped;
         Settings.SpeedMultiplier = clamped;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     private void ApplyCodeOpacityVisual(double opacity)
@@ -903,9 +1022,16 @@ public partial class MainWindow : Window
     {
         var baseColor = SyntaxHighlighter.GetPalette(_currentTheme).PillBaseColor;
         byte alpha = (byte)Math.Round(Math.Clamp(_backdropOpacity, 0.0, 0.92) * 255);
-        GhostPillBorder.Background = alpha == 0
-            ? Brushes.Transparent
-            : new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+        if (alpha == 0)
+        {
+            GhostPillBorder.Background = Brushes.Transparent;
+        }
+        else
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+            brush.Freeze();
+            GhostPillBorder.Background = brush;
+        }
     }
 
     public void SetCodeOpacity(double opacity)
@@ -913,7 +1039,7 @@ public partial class MainWindow : Window
         double clamped = Math.Clamp(opacity, 0.20, 1.0);
         ApplyCodeOpacityVisual(clamped);
         Settings.CodeOpacity = clamped;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     public void SetBackdropOpacity(double opacity)
@@ -921,7 +1047,7 @@ public partial class MainWindow : Window
         _backdropOpacity = Math.Clamp(opacity, 0.0, 0.92);
         ApplyBackdropVisual();
         Settings.BackdropOpacity = _backdropOpacity;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     public void SetTheme(GhostTheme theme)
@@ -930,7 +1056,7 @@ public partial class MainWindow : Window
         ApplyBackdropVisual();
         RenderCurrentCode();
         Settings.ThemeId = (int)theme;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     public void SetFontSizeManual(double fontSize)
@@ -941,7 +1067,7 @@ public partial class MainWindow : Window
         UpdateStationarySuffixLeft();
         Settings.FontSize = clamped;
         Settings.ManualFontOverride = true;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     public void SetLineStepManual(double stepPx)
@@ -952,7 +1078,7 @@ public partial class MainWindow : Window
         UpdateWindowGeometryForMode();
         Settings.LineStepPx = _lineStepPx;
         Settings.ManualLineStepOverride = true;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
     }
 
     public void ApplyOptions(
@@ -966,6 +1092,7 @@ public partial class MainWindow : Window
         bool singleKeyFHotkeys)
     {
         bool modeChanged = _singleLineMode != singleLineMode;
+        bool eraseChanged = _eraseTypedPrefix != eraseTypedPrefix;
         bool fKeysChanged = _singleKeyFHotkeys != singleKeyFHotkeys;
 
         _eraseTypedPrefix = eraseTypedPrefix;
@@ -990,8 +1117,19 @@ public partial class MainWindow : Window
         if (modeChanged)
         {
             UpdateWindowGeometryForMode();
-            Left = _anchorX;
-            Top = _anchorY;
+            ResetOverlayToAnchor();
+        }
+        else if (eraseChanged)
+        {
+            if (_singleLineMode && _eraseTypedPrefix)
+            {
+                UpdateStationarySuffixLeft();
+            }
+            else
+            {
+                Left = !double.IsNaN(_editorColumnZeroX) ? _editorColumnZeroX : _anchorX;
+                UpdateDynamicWrapBounds();
+            }
         }
 
         Settings.EraseTypedPrefix = eraseTypedPrefix;
@@ -1002,13 +1140,14 @@ public partial class MainWindow : Window
         Settings.RealisticTypos = typos;
         Settings.LoopEnabled = loop;
         Settings.SingleKeyFHotkeys = singleKeyFHotkeys;
-        if (!_isTestMode) Settings.Save();
+        ScheduleSettingsSave();
 
         RenderCurrentCode();
     }
 
     public void LoadFromClipboard()
     {
+        if (_isModalOpen) return;
         try
         {
             if (!Clipboard.ContainsText())
@@ -1019,10 +1158,7 @@ public partial class MainWindow : Window
             string text = Clipboard.GetText();
             if (string.IsNullOrWhiteSpace(text)) return;
 
-            Left = _anchorX;
-            Top = _anchorY;
-            _currentLineOriginX = _anchorX;
-            _lastLiveCaretX = double.NaN;
+            ResetOverlayToAnchor();
             _engine.LoadCode(text, startImmediately: true);
             _dock?.ShowToast(UiStrings.ToastClipboardLoaded);
         }
@@ -1034,22 +1170,25 @@ public partial class MainWindow : Window
 
     public void LoadFromFile(string path)
     {
+        if (_isModalOpen) return;
         if (!TryReadSafeTextFile(path, out string text, out string errorToast))
         {
             _dock?.ShowToast(errorToast);
             return;
         }
 
-        Left = _anchorX;
-        Top = _anchorY;
-        _currentLineOriginX = _anchorX;
-        _lastLiveCaretX = double.NaN;
+        ResetOverlayToAnchor();
         _engine.LoadCode(text, startImmediately: true);
         _dock?.ShowToast(UiStrings.ToastFileLoaded(Path.GetFileName(path)));
     }
 
     public void OpenVerificationAction()
     {
+        if (_isModalOpen) return;
+        _isModalOpen = true;
+        bool wasRunning = _engine.IsRunning;
+        _engine.Pause();
+
         if (_keyMonitor != null) _keyMonitor.IsSuspended = true;
         try
         {
@@ -1059,11 +1198,15 @@ public partial class MainWindow : Window
         finally
         {
             if (_keyMonitor != null) _keyMonitor.IsSuspended = false;
+            _isModalOpen = false;
+            if (wasRunning && !_isClosed) _engine.Resume();
         }
     }
 
     public void OpenEditorAction()
     {
+        if (_isModalOpen) return;
+        _isModalOpen = true;
         bool wasRunning = _engine.IsRunning;
         _engine.Pause();
 
@@ -1074,14 +1217,11 @@ public partial class MainWindow : Window
             var editor = new CodeEditorWindow(_engine.SourceCode);
             if (editor.ShowDialog() == true && !string.IsNullOrEmpty(editor.ResultingCode))
             {
-                Left = _anchorX;
-                Top = _anchorY;
-                _currentLineOriginX = _anchorX;
-                _lastLiveCaretX = double.NaN;
+                ResetOverlayToAnchor();
                 _engine.LoadCode(editor.ResultingCode, startImmediately: true);
                 _dock?.ShowToast(UiStrings.ToastNewCode);
             }
-            else if (wasRunning)
+            else if (wasRunning && !_isClosed)
             {
                 _engine.Resume();
             }
@@ -1089,6 +1229,7 @@ public partial class MainWindow : Window
         finally
         {
             if (_keyMonitor != null) _keyMonitor.IsSuspended = false;
+            _isModalOpen = false;
         }
     }
 }

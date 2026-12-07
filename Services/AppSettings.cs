@@ -56,6 +56,10 @@ public sealed class AppSettings
             loaded.FontSize = Math.Clamp(loaded.FontSize, 10.0, 28.0);
             loaded.LineStepPx = Math.Clamp(loaded.LineStepPx, 12.0, 42.0);
             loaded.ThemeId = Math.Clamp(loaded.ThemeId, 0, 3);
+            if (loaded.DockLeft.HasValue && (double.IsNaN(loaded.DockLeft.Value) || double.IsInfinity(loaded.DockLeft.Value)))
+                loaded.DockLeft = null;
+            if (loaded.DockTop.HasValue && (double.IsNaN(loaded.DockTop.Value) || double.IsInfinity(loaded.DockTop.Value)))
+                loaded.DockTop = null;
             return loaded;
         }
         catch
@@ -74,7 +78,9 @@ public sealed class AppSettings
                 Directory.CreateDirectory(dir);
 
             string json = JsonSerializer.Serialize(this, JsonOptions);
-            File.WriteAllText(path, json);
+            string tempPath = path + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, path, overwrite: true);
         }
         catch
         {
