@@ -173,6 +173,8 @@ public partial class App : Application
                 FontSize = 16,
                 LineStepPx = 22,
                 SingleKeyFHotkeys = false,
+                FocusLockAutoHide = false,
+                InstantLineReveal = true,
                 LanguageOverride = "en",
                 DockLeft = 1100,
                 DockTop = 24
@@ -185,15 +187,33 @@ public partial class App : Application
                 && Math.Abs(reloaded.BackdropOpacity - 0.42) < 0.001
                 && reloaded.ThemeId == (int)GhostTheme.MatrixNeon
                 && !reloaded.SingleKeyFHotkeys
+                && !reloaded.FocusLockAutoHide
+                && reloaded.InstantLineReveal
                 && reloaded.LanguageOverride == "en"
                 && reloaded.DockLeft == 1100
                 && !File.Exists(tmpSettingsPath + ".tmp"),
-                $"Speed={reloaded.SpeedMultiplier} Theme={reloaded.ThemeId} Backdrop={reloaded.BackdropOpacity} FKeys={reloaded.SingleKeyFHotkeys} AtomicClean={!File.Exists(tmpSettingsPath + ".tmp")}");
+                $"Speed={reloaded.SpeedMultiplier} Theme={reloaded.ThemeId} FocusLock={reloaded.FocusLockAutoHide} Instant={reloaded.InstantLineReveal} AtomicClean={!File.Exists(tmpSettingsPath + ".tmp")}");
         }
         finally
         {
             if (File.Exists(tmpSettingsPath)) File.Delete(tmpSettingsPath);
             if (File.Exists(tmpSettingsPath + ".tmp")) File.Delete(tmpSettingsPath + ".tmp");
+        }
+
+        // --- UNIT SUITE B1b: Last Script Atomic Persistence ---
+        string tmpScriptPath = Path.Combine(Path.GetTempPath(), $"ghost_lastscript_{Guid.NewGuid():N}.txt");
+        try
+        {
+            AppSettings.SaveLastScript("fn main() {\n\tprintln!(\"hi\");\n}", tmpScriptPath);
+            string? loadedScript = AppSettings.LoadLastScript(tmpScriptPath);
+            AssertStep("LAST_SCRIPT_ROUNDTRIP",
+                loadedScript != null && loadedScript.Contains("println!", StringComparison.Ordinal) && !File.Exists(tmpScriptPath + ".tmp"),
+                $"LoadedLen={loadedScript?.Length ?? 0}");
+        }
+        finally
+        {
+            if (File.Exists(tmpScriptPath)) File.Delete(tmpScriptPath);
+            if (File.Exists(tmpScriptPath + ".tmp")) File.Delete(tmpScriptPath + ".tmp");
         }
 
         // --- UNIT SUITE B2: Unified Safe File Reader (UTF-16 BOM + Binary Rejection) ---
@@ -253,6 +273,34 @@ public partial class App : Application
             !trimEngine.IsRunning && trimEngine.FullText == "",
             $"IsRunning={trimEngine.IsRunning} FullTextLen={trimEngine.FullText.Length}");
 
+        // --- UNIT SUITE B4: Tab Normalization, Previous Line Step-Back & Instant Line Reveal ---
+        var comfortEngine = new HumanTypingEngine { InstantLineReveal = true };
+        comfortEngine.LoadCode("func main() {\n\tfmt.Println(\"a\")\n\n\treturn\n}", startImmediately: true);
+        AssertStep("TAB_NORMALIZED_TO_4_SPACES",
+            !comfortEngine.SourceCode.Contains('\t') && comfortEngine.SourceCode.Contains("    fmt.Println", StringComparison.Ordinal),
+            $"HasTabs={comfortEngine.SourceCode.Contains('\t')}");
+        AssertStep("INSTANT_LINE_REVEAL_L1",
+            comfortEngine.IsWaitingForNextLine && comfortEngine.CurrentLineText == "func main() {",
+            $"Waiting={comfortEngine.IsWaitingForNextLine} L1='{comfortEngine.CurrentLineText}'");
+
+        comfortEngine.NotifyUserTypingKey(false);
+        comfortEngine.NotifyUserEnter(); // -> Line 2 ("    fmt.Println(\"a\")")
+        AssertStep("INSTANT_LINE_REVEAL_L2",
+            comfortEngine.IsWaitingForNextLine && comfortEngine.CurrentLineText == "    fmt.Println(\"a\")",
+            $"L2='{comfortEngine.CurrentLineText}'");
+
+        comfortEngine.NotifyUserTypingKey(false);
+        comfortEngine.NotifyUserEnter(); // -> skips blank line -> Line 4 ("    return")
+        bool steppedBack1 = comfortEngine.StepPreviousLineManual();
+        AssertStep("PREVIOUS_LINE_STEP_BACK_SKIPS_BLANK",
+            steppedBack1 && comfortEngine.CurrentLineText == "    fmt.Println(\"a\")" && comfortEngine.IsWaitingForNextLine,
+            $"SteppedBack={steppedBack1} Line='{comfortEngine.CurrentLineText}'");
+
+        bool steppedBack2 = comfortEngine.StepPreviousLineManual();
+        AssertStep("PREVIOUS_LINE_BACK_TO_L1",
+            steppedBack2 && comfortEngine.CurrentLineIndex == 0 && comfortEngine.CurrentLineText == "func main() {",
+            $"SteppedBack={steppedBack2} Idx={comfortEngine.CurrentLineIndex} Line='{comfortEngine.CurrentLineText}'");
+
         // --- UNIT SUITE C: Localization, OS Support, Presets, Themes & Rust/Go Highlighting ---
         AssertStep("OS_SUPPORTS_WDA", Win32Helper.IsCaptureExclusionSupported(), $"OS={Environment.OSVersion.Version}");
         AssertStep("PRESETS_6_LANGUAGES", CodePresets.All.Count >= 6, $"Presets={CodePresets.All.Count}");
@@ -294,6 +342,9 @@ public partial class App : Application
                 && !string.IsNullOrWhiteSpace(UiStrings.VerifyWindowTitle)
                 && !string.IsNullOrWhiteSpace(UiStrings.EditorTitle)
                 && !string.IsNullOrWhiteSpace(UiStrings.ThemeLabel)
+                && !string.IsNullOrWhiteSpace(UiStrings.FocusLockOpt)
+                && !string.IsNullOrWhiteSpace(UiStrings.InstantLineOpt)
+                && !string.IsNullOrWhiteSpace(UiStrings.TrayShowHide)
                 && !string.IsNullOrWhiteSpace(UiStrings.ToastCompleted);
             AssertStep($"I18N_{code}_COMPLETE", okLang, $"{displayName} Shield='{UiStrings.ShieldActive}' Verify='{UiStrings.VerifyButton}'");
         }

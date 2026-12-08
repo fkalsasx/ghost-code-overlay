@@ -77,7 +77,7 @@ public partial class CodeEditorWindow : Window
             Close();
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
+        else if ((e.Key == Key.Enter || e.Key == Key.S) && Keyboard.Modifiers == ModifierKeys.Control)
         {
             ApplyAndClose();
             e.Handled = true;

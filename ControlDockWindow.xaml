@@ -123,6 +123,12 @@
                                   Margin="2,2"
                                   Click="MoveToggle_Click"/>
 
+                    <Button x:Name="PrevLineBtn"
+                            Content="⏮"
+                            Style="{StaticResource HudButton}"
+                            Margin="2,2"
+                            Click="PrevLine_Click"/>
+
                     <Button x:Name="PlayPauseBtn"
                             Content="⏸"
                             Style="{StaticResource HudButton}"
@@ -289,16 +295,39 @@
                     <CheckBox x:Name="TypoCheck" Style="{StaticResource ModernSwitch}" Content="Gerçekçi Hata" IsChecked="True" Margin="0,3,0,3" Checked="Option_Changed" Unchecked="Option_Changed"/>
                     <CheckBox x:Name="LoopCheck" Style="{StaticResource ModernSwitch}" Content="Döngü" IsChecked="False" Margin="0,3,8,3" Checked="Option_Changed" Unchecked="Option_Changed"/>
                     <CheckBox x:Name="SingleKeyFCheck" Style="{StaticResource ModernSwitch}" Content="Tek Tuş F1–F10" IsChecked="True" Margin="0,3,0,3" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                    <CheckBox x:Name="FocusLockCheck" Style="{StaticResource ModernSwitch}" Content="Auto-Hide Outside Editor" IsChecked="True" Foreground="#C4B5FD" FontWeight="SemiBold" Margin="0,3,8,3" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                    <CheckBox x:Name="InstantLineCheck" Style="{StaticResource ModernSwitch}" Content="Instant Line (No Wait)" IsChecked="False" Foreground="#67E8F9" FontWeight="SemiBold" Margin="0,3,0,3" Checked="Option_Changed" Unchecked="Option_Changed"/>
                 </UniformGrid>
 
                 <Border Height="1" Background="#1EFFFFFF" Margin="0,6"/>
 
-                <TextBlock x:Name="HotkeysSummaryText"
-                           Margin="0,2,0,0"
-                           Foreground="#94A3B8"
-                           FontSize="10"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
+                <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="HotkeysSummaryText"
+                               Grid.Column="0"
+                               Foreground="#94A3B8"
+                               FontSize="10"
+                               TextWrapping="Wrap"
+                               Margin="0,0,8,0"
+                               VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="AutoFontBtn"
+                                Content="⚡ Auto Font"
+                                Style="{StaticResource HudButton}"
+                                Padding="7,2.5"
+                                FontSize="10.5"
+                                Click="AutoFont_Click"/>
+                        <Button x:Name="ResetDefaultsBtn"
+                                Content="↺ Defaults"
+                                Style="{StaticResource HudButton}"
+                                Padding="7,2.5"
+                                FontSize="10.5"
+                                Click="ResetDefaults_Click"/>
+                    </StackPanel>
+                </Grid>
             </StackPanel>
         </Border>
 

@@ -129,6 +129,25 @@ public static class CaretTracker
         return pid == (uint)SelfProcessId ? IntPtr.Zero : fg;
     }
 
+    public static uint GetProcessIdForWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return 0;
+        return GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : pid;
+    }
+
+    /// <summary>
+    /// Returns true if the currently focused foreground window belongs to either GhostCodeOverlay itself
+    /// or the locked target editor process (so switching to Discord/OBS/Browser triggers Focus Lock Auto-Hide).
+    /// </summary>
+    public static bool IsForegroundSelfOrTargetProcess(uint trackedEditorPid)
+    {
+        if (trackedEditorPid == 0) return true;
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        if (GetWindowThreadProcessId(fg, out uint fgPid) == 0) return false;
+        return fgPid == (uint)SelfProcessId || fgPid == trackedEditorPid;
+    }
+
     public static bool TryFindActiveCodeLine(
         double dpiScaleX,
         double dpiScaleY,

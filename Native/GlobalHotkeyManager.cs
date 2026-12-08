@@ -9,9 +9,11 @@ public sealed class GlobalHotkeyManager : IDisposable
     private readonly HwndSource _source;
     private readonly Dictionary<int, Action> _handlers = new();
     private int _nextId = 0x5100;
+    private int _failedCount;
     private bool _disposed;
 
     public int RegisteredCount => _handlers.Count;
+    public int FailedCount => _failedCount;
 
     public GlobalHotkeyManager(Window window)
     {
@@ -25,7 +27,10 @@ public sealed class GlobalHotkeyManager : IDisposable
     {
         int id = _nextId++;
         if (!Win32Helper.RegisterHotKey(_hwnd, id, modifiers | Win32Helper.MOD_NOREPEAT, virtualKey))
+        {
+            _failedCount++;
             return false;
+        }
 
         _handlers[id] = callback;
         return true;

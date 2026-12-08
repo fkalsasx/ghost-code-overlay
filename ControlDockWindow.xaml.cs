@@ -22,6 +22,9 @@ public partial class ControlDockWindow : Window
     private static readonly SolidColorBrush FinderSearchBgBrush = Freeze("#26F59E0B");
     private static readonly SolidColorBrush FinderSearchBorderBrush = Freeze("#77F59E0B");
     private static readonly SolidColorBrush FinderSearchFgBrush = Freeze("#FDE68A");
+    private static readonly SolidColorBrush FocusPauseBgBrush = Freeze("#2E8B5CF6");
+    private static readonly SolidColorBrush FocusPauseBorderBrush = Freeze("#88A78BFA");
+    private static readonly SolidColorBrush FocusPauseFgBrush = Freeze("#DDD6FE");
 
     private static readonly SolidColorBrush StatusWaitBgBrush = Freeze("#3838BDF8");
     private static readonly SolidColorBrush StatusNormalBgBrush = Freeze("#2438BDF8");
@@ -32,6 +35,7 @@ public partial class ControlDockWindow : Window
     private bool _ready;
     private bool _isHiddenByUser;
     private bool _lastFinderLocked;
+    private bool _isFocusPaused;
     private string _lastFinderMethod = string.Empty;
     private string _lastNextLinePreview = string.Empty;
     private int _lastLineNum = 1;
@@ -152,6 +156,17 @@ public partial class ControlDockWindow : Window
         TypoCheck.IsChecked = s.RealisticTypos;
         LoopCheck.IsChecked = s.LoopEnabled;
         SingleKeyFCheck.IsChecked = s.SingleKeyFHotkeys;
+        FocusLockCheck.IsChecked = s.FocusLockAutoHide;
+        InstantLineCheck.IsChecked = s.InstantLineReveal;
+    }
+
+    public void ReloadSettingsIntoControls(AppSettings s)
+    {
+        bool prevReady = _ready;
+        _ready = false;
+        LoadInitialSettingsIntoControls(s);
+        ApplyLanguage();
+        _ready = prevReady;
     }
 
     private void RestoreOrPositionTopRight(AppSettings s)
@@ -236,10 +251,15 @@ public partial class ControlDockWindow : Window
         TypoCheck.Content = UiStrings.TypoOpt;
         LoopCheck.Content = UiStrings.LoopOpt;
         SingleKeyFCheck.Content = UiStrings.SingleKeyFOpt;
+        FocusLockCheck.Content = UiStrings.FocusLockOpt;
+        InstantLineCheck.Content = UiStrings.InstantLineOpt;
+        AutoFontBtn.Content = UiStrings.AutoFontBtn;
+        ResetDefaultsBtn.Content = UiStrings.ResetDefaultsBtn;
 
         HotkeysSummaryText.Text = fKeys ? UiStrings.HotkeysSummaryF : UiStrings.HotkeysSummaryAlt;
         TopLangBtn.Content = UiStrings.LangPillLabel;
 
+        PrevLineBtn.ToolTip = UiStrings.TooltipPrevLine;
         PlayPauseBtn.ToolTip = UiStrings.TooltipPlayPause;
         NextLineBtn.ToolTip = UiStrings.TooltipNextLine;
         RestartBtn.ToolTip = UiStrings.TooltipRestart;
@@ -247,6 +267,11 @@ public partial class ControlDockWindow : Window
         SpeedUpBtn.ToolTip = UiStrings.TooltipSpeedUp;
         PasteBtn.ToolTip = UiStrings.TooltipPaste;
         SettingsToggle.ToolTip = UiStrings.TooltipSettings;
+
+        if (_isFocusPaused)
+            UpdateFocusPauseUi(true);
+        else
+            UpdateFinderUi(_lastFinderLocked, _lastFinderMethod);
 
         UpdateStatus(_lastLineNum, _lastTotalLines, _lastIsWaiting, _lastTypedChars, _lastTargetChars, _lastAutoAdvance);
 
@@ -284,10 +309,27 @@ public partial class ControlDockWindow : Window
         ShieldText.Foreground = ok ? ShieldOkTextBrush : ShieldFailTextBrush;
     }
 
+    public void UpdateFocusPauseUi(bool paused)
+    {
+        _isFocusPaused = paused;
+        if (paused)
+        {
+            FinderBadge.Background = FocusPauseBgBrush;
+            FinderBadge.BorderBrush = FocusPauseBorderBrush;
+            FinderText.Text = UiStrings.FocusPausedBadge;
+            FinderText.Foreground = FocusPauseFgBrush;
+        }
+        else
+        {
+            UpdateFinderUi(_lastFinderLocked, _lastFinderMethod);
+        }
+    }
+
     public void UpdateFinderUi(bool locked, string sourceMethod)
     {
         _lastFinderLocked = locked;
         _lastFinderMethod = sourceMethod;
+        if (_isFocusPaused) return;
 
         if (locked)
         {
@@ -433,6 +475,7 @@ public partial class ControlDockWindow : Window
     private void Snap_Click(object sender, RoutedEventArgs e) => _overlay.SnapToActiveLineNow(allowMouseFallback: false);
     private void Verify_Click(object sender, RoutedEventArgs e) => _overlay.OpenVerificationAction();
     private void MoveToggle_Click(object sender, RoutedEventArgs e) => _overlay.SetMoveAlignMode(MoveToggle.IsChecked == true);
+    private void PrevLine_Click(object sender, RoutedEventArgs e) => _overlay.PreviousLineManual();
     private void PlayPause_Click(object sender, RoutedEventArgs e) => _overlay.TogglePauseAction();
     private void NextLine_Click(object sender, RoutedEventArgs e) => _overlay.NextLineManual();
     private void Restart_Click(object sender, RoutedEventArgs e) => _overlay.RestartAction();
@@ -440,6 +483,8 @@ public partial class ControlDockWindow : Window
     private void SpeedUp_Click(object sender, RoutedEventArgs e) => _overlay.AdjustSpeed(+0.15);
     private void EditCode_Click(object sender, RoutedEventArgs e) => _overlay.OpenEditorAction();
     private void Paste_Click(object sender, RoutedEventArgs e) => _overlay.LoadFromClipboard();
+    private void AutoFont_Click(object sender, RoutedEventArgs e) => _overlay.ResetAutoFontAndLineStep();
+    private void ResetDefaults_Click(object sender, RoutedEventArgs e) => _overlay.ResetDefaultsToFactory();
     private void Close_Click(object sender, RoutedEventArgs e) => _overlay.CloseApplication();
 
     private void SettingsToggle_Changed(object sender, RoutedEventArgs e)
@@ -512,7 +557,9 @@ public partial class ControlDockWindow : Window
             autoAdvanceTyped: AutoAdvanceCheck.IsChecked == true,
             typos: TypoCheck.IsChecked == true,
             loop: LoopCheck.IsChecked == true,
-            singleKeyFHotkeys: fKeys);
+            singleKeyFHotkeys: fKeys,
+            focusLockAutoHide: FocusLockCheck.IsChecked == true,
+            instantLineReveal: InstantLineCheck.IsChecked == true);
 
         ApplyLanguage();
     }

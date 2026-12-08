@@ -17,26 +17,64 @@ public sealed class AppSettings
     public double FontSize { get; set; } = 14.5;
     public double LineStepPx { get; set; } = 20.0;
     public int ThemeId { get; set; } = (int)GhostTheme.CyberCyan;
-    public bool ManualFontOverride { get; set; } = false;
-    public bool ManualLineStepOverride { get; set; } = false;
+    public bool ManualFontOverride { get; set; }
+    public bool ManualLineStepOverride { get; set; }
 
     public bool EraseTypedPrefix { get; set; } = true;
     public bool SingleLineMode { get; set; } = true;
     public bool AutoCaretTrack { get; set; } = true;
     public bool LineWaitMode { get; set; } = true;
-    public bool AutoAdvanceWhenTyped { get; set; } = false;
+    public bool AutoAdvanceWhenTyped { get; set; }
     public bool RealisticTypos { get; set; } = true;
-    public bool LoopEnabled { get; set; } = false;
+    public bool LoopEnabled { get; set; }
     public bool SingleKeyFHotkeys { get; set; } = true;
+    public bool FocusLockAutoHide { get; set; } = true;
+    public bool InstantLineReveal { get; set; }
 
-    public string? LanguageOverride { get; set; } // "tr", "en", or null (auto)
+    public string? LanguageOverride { get; set; } // "tr", "en", etc., or null (auto)
     public double? DockLeft { get; set; }
     public double? DockTop { get; set; }
 
-    public static string DefaultPath => Path.Combine(
+    public static string AppDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GhostCodeOverlay",
-        "settings.json");
+        "GhostCodeOverlay");
+
+    public static string DefaultPath => Path.Combine(AppDataDirectory, "settings.json");
+    public static string LastScriptPath => Path.Combine(AppDataDirectory, "last_script.txt");
+
+    public static void SaveLastScript(string code, string? customPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return;
+        string path = customPath ?? LastScriptPath;
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            string tempPath = path + ".tmp";
+            File.WriteAllText(tempPath, code);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch { }
+    }
+
+    public static string? LoadLastScript(string? customPath = null)
+    {
+        string path = customPath ?? LastScriptPath;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var info = new FileInfo(path);
+            if (info.Length == 0 || info.Length > 512 * 1024) return null;
+            string text = File.ReadAllText(path);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public static AppSettings Load(string? customPath = null)
     {

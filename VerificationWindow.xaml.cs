@@ -263,9 +263,10 @@ public partial class VerificationWindow : Window
             // 8. Passive Keyboard Observer (AltGr) & Global Hotkeys
             bool hookOk = _overlay.IsKeyboardHookActive;
             int hotkeyCount = _overlay.RegisteredHotkeyCount;
+            int failedHotkeys = _overlay.FailedHotkeyCount;
             AddRow(
                 UiStrings.VerifyRowInput,
-                UiStrings.VerifyRowInputDetail(hookOk, hotkeyCount),
+                UiStrings.VerifyRowInputDetail(hookOk, hotkeyCount, failedHotkeys),
                 hookOk && hotkeyCount > 0);
 
             // Overall Verdict

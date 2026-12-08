@@ -55,9 +55,10 @@ public sealed class HumanTypingEngine
     public bool IsRunning { get; private set; }
     public bool IsWaitingForNextLine { get; private set; }
     public TypingFlowMode FlowMode { get; set; } = TypingFlowMode.LineByLineWait;
-    public bool AutoAdvanceWhenLineTyped { get; set; } = false;
-    public bool LoopEnabled { get; set; } = false;
+    public bool AutoAdvanceWhenLineTyped { get; set; }
+    public bool LoopEnabled { get; set; }
     public bool RealisticTyposEnabled { get; set; } = true;
+    public bool InstantLineReveal { get; set; }
     public double SpeedMultiplier { get; set; } = 0.85;
 
     public string SourceCode => _source;
@@ -125,13 +126,16 @@ public sealed class HumanTypingEngine
 
     public void LoadCode(string code, bool startImmediately = true)
     {
-        // Normalize line endings, strip trailing horizontal whitespace on every line,
-        // and drop leading/trailing empty lines (while preserving indentation on the first code line!)
-        string normalized = (code ?? string.Empty).Replace("\r\n", "\n").Replace("\r", "\n");
+        // Normalize line endings, convert tabs to 4 spaces (so FormattedText width matches rendered
+        // WPF Run width 1:1 on Go/C++/tabbed files!), strip trailing spaces, and trim outer blank lines.
+        string normalized = (code ?? string.Empty)
+            .Replace("\r\n", "\n")
+            .Replace("\r", "\n")
+            .Replace("\t", "    ");
         string[] lines = normalized.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
-            lines[i] = lines[i].TrimEnd(' ', '\t');
+            lines[i] = lines[i].TrimEnd(' ');
         }
 
         int firstNonEmpty = 0;
@@ -168,13 +172,42 @@ public sealed class HumanTypingEngine
 
         if (startImmediately && _source.Length > 0)
         {
-            Resume();
+            if (InstantLineReveal && FlowMode == TypingFlowMode.LineByLineWait)
+            {
+                IsRunning = true;
+                RunningStateChanged?.Invoke(true);
+                RevealCurrentLineImmediately();
+            }
+            else
+            {
+                Resume();
+            }
         }
         else
         {
             IsRunning = false;
             RunningStateChanged?.Invoke(false);
         }
+    }
+
+    private void ClearPendingTypoChar()
+    {
+        if (!_pendingTypoFix) return;
+        _pendingTypoFix = false;
+        if (_buffer.Length > 0)
+            _buffer.Length -= 1;
+    }
+
+    private void RevealCurrentLineImmediately()
+    {
+        _timer.Stop();
+        ClearPendingTypoChar();
+        while (_cursorIndex < _source.Length && _source[_cursorIndex] != '\n')
+        {
+            _buffer.Append(_source[_cursorIndex++]);
+        }
+        NotifyTextChanged();
+        EnterLineWaitState();
     }
 
     public void Resume()
@@ -377,21 +410,108 @@ public sealed class HumanTypingEngine
 
         if (FlowMode == TypingFlowMode.LineByLineWait)
         {
-            _timer.Stop();
-            _pendingTypoFix = false;
-            while (_cursorIndex < _source.Length && _source[_cursorIndex] != '\n')
-            {
-                _buffer.Append(_source[_cursorIndex++]);
-            }
-            NotifyTextChanged();
-            EnterLineWaitState();
+            RevealCurrentLineImmediately();
         }
+    }
+
+    /// <summary>
+    /// Steps cleanly back to the previous non-empty code line (e.g. if the user accidentally
+    /// double-pressed Enter or skipped a line), immediately showing it ready to type!
+    /// </summary>
+    public bool StepPreviousLineManual()
+    {
+        if (_source.Length == 0) return false;
+
+        _timer.Stop();
+        ClearPendingTypoChar();
+
+        // Find start offset of previous non-empty line before _currentLineStartIndex
+        int searchPos = _currentLineStartIndex - 1;
+        if (searchPos < 0)
+        {
+            // Already on Line 1: simply reset typed count on Line 1 cleanly
+            _userTypedCharsOnLine = 0;
+            if (!IsRunning)
+            {
+                IsRunning = true;
+                RunningStateChanged?.Invoke(true);
+            }
+            if (_cursorIndex == 0 && InstantLineReveal && FlowMode == TypingFlowMode.LineByLineWait)
+                RevealCurrentLineImmediately();
+            else
+            {
+                NotifyTextChanged();
+                if (IsWaitingForNextLine)
+                    WaitingStateChanged?.Invoke(true, 0, _currentLineRequiredChars);
+            }
+            return false;
+        }
+
+        // Skip backwards over newline(s) and any blank spacer lines
+        int targetLineEnd = searchPos;
+        int targetLineStart = 0;
+        while (targetLineEnd >= 0)
+        {
+            while (targetLineEnd >= 0 && _source[targetLineEnd] == '\n')
+                targetLineEnd--;
+
+            if (targetLineEnd < 0)
+            {
+                targetLineStart = 0;
+                break;
+            }
+
+            int prevNl = _source.LastIndexOf('\n', targetLineEnd);
+            targetLineStart = prevNl < 0 ? 0 : prevNl + 1;
+            string candidate = _source.Substring(targetLineStart, targetLineEnd - targetLineStart + 1);
+            if (!string.IsNullOrWhiteSpace(candidate))
+                break;
+
+            targetLineEnd = prevNl - 1;
+        }
+
+        // Rebuild buffer up to targetLineStart cleanly and compute exact line index
+        int lineIdx = 0;
+        for (int i = 0; i < targetLineStart; i++)
+        {
+            if (_source[i] == '\n') lineIdx++;
+        }
+
+        _buffer.Clear();
+        if (targetLineStart > 0)
+            _buffer.Append(_source, 0, targetLineStart);
+
+        _cursorIndex = targetLineStart;
+        _currentLineStartIndex = targetLineStart;
+        _currentLineIndex = lineIdx;
+        _currentLineRequiredChars = ComputeSourceLineTrimmedLength(_currentLineStartIndex);
+        _userTypedCharsOnLine = 0;
+        _waitingForLoopRestart = false;
+        _burstRemaining = 0;
+
+        IsRunning = true;
+        RunningStateChanged?.Invoke(true);
+
+        // Reveal the stepped-back line immediately so the presenter sees it right away with zero delay!
+        while (_cursorIndex < _source.Length && _source[_cursorIndex] != '\n')
+        {
+            _buffer.Append(_source[_cursorIndex++]);
+        }
+
+        SetWaitingState(FlowMode == TypingFlowMode.LineByLineWait);
+        NotifyTextChanged();
+        LineAdvanced?.Invoke(_currentLineIndex, -1);
+
+        if (FlowMode == TypingFlowMode.Continuous)
+            ScheduleNext(180);
+
+        return true;
     }
 
     private void SkipCurrentLineToNext()
     {
         _timer.Stop();
-        _pendingTypoFix = false;
+        ClearPendingTypoChar();
         while (_cursorIndex < _source.Length && _source[_cursorIndex] != '\n')
         {
             _buffer.Append(_source[_cursorIndex++]);
@@ -460,6 +580,12 @@ public sealed class HumanTypingEngine
         SetWaitingState(false);
         NotifyTextChanged();
         LineAdvanced?.Invoke(_currentLineIndex, 1);
+
+        if (InstantLineReveal && FlowMode == TypingFlowMode.LineByLineWait)
+        {
+            RevealCurrentLineImmediately();
+            return;
+        }
 
         ScheduleNext(fromAutoTrigger ? 180 : 65);
     }

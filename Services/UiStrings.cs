@@ -100,12 +100,14 @@ public static class UiStrings
     public static string LangPillLabel => $"🌐 {CurrentCode}";
 
     public static string TooltipPlayPause => L("Pause / Resume (F6 / Alt+P)", "Duraklat / Devam (F6 / Alt+P)", "Pause / Fortsetzen (F6 / Alt+P)", "Pausa / Reanudar (F6 / Alt+P)", "Pause / Reprendre (F6 / Alt+P)", "Пауза / Продолжить (F6 / Alt+P)");
+    public static string TooltipPrevLine => L("Previous Line (Alt+B)", "Önceki Satır (Alt+B)", "Vorherige Zeile (Alt+B)", "Línea anterior (Alt+B)", "Ligne précédente (Alt+B)", "Предыдущая строка (Alt+B)");
     public static string TooltipNextLine => L("Next Line (Enter / F2 / Alt+N)", "Sonraki Satır (Enter / F2 / Alt+N)", "Nächste Zeile (Enter / F2 / Alt+N)", "Siguiente línea (Enter / F2 / Alt+N)", "Ligne suivante (Entrée / F2 / Alt+N)", "Следующая строка (Enter / F2 / Alt+N)");
     public static string TooltipRestart => L("Restart from Line 1 (Alt+R)", "Baştan Başlat (Alt+R)", "Neu starten (Alt+R)", "Reiniciar desde Línea 1 (Alt+R)", "Redémarrer (Alt+R)", "Сначала (Alt+R)");
     public static string TooltipSpeedDown => L("Slower (F7)", "Yavaşlat (F7)", "Langsamer (F7)", "Más lento (F7)", "Plus lent (F7)", "Медленнее (F7)");
     public static string TooltipSpeedUp => L("Faster (F8)", "Hızlandır (F8)", "Schneller (F8)", "Más rápido (F8)", "Plus rapide (F8)", "Быстрее (F8)");
     public static string TooltipPaste => L("Load from Clipboard (Alt+V)", "Panodan Kod Yükle (Alt+V)", "Aus Zwischenablage laden (Alt+V)", "Cargar del portapapeles (Alt+V)", "Charger du presse-papiers (Alt+V)", "Загрузить из буфера (Alt+V)");
     public static string TooltipSettings => L("Settings & Themes", "Ayarlar & Temalar", "Einstellungen & Designs", "Ajustes y temas", "Paramètres et thèmes", "Настройки и темы");
+    public static string FocusPausedBadge => L("🔒 Focus Pause", "🔒 Odak Beklemede", "🔒 Fokus-Pause", "🔒 Pausa foco", "🔒 Pause focus", "🔒 Пауза фокуса");
 
     // Settings Drawer
     public static string SpeedLabel => L("Typing Speed", "Yazma Hızı", "Schreibtempo", "Velocidad", "Vitesse", "Скорость");
@@ -125,22 +127,32 @@ public static class UiStrings
     public static string TypoOpt => L("Realistic Typos", "Gerçekçi Hata", "Realistische Tippfehler", "Errores realistas", "Fautes réalistes", "Реалистичные опечатки");
     public static string LoopOpt => L("Loop", "Döngü", "Schleife", "Bucle", "Boucle", "Повтор");
     public static string SingleKeyFOpt => L("Single-Key F1–F10", "Tek Tuş F1–F10", "Einzeltasten F1–F10", "Teclas F1–F10", "Touches F1–F10", "Клавиши F1–F10");
+    public static string FocusLockOpt => L("Auto-Hide Outside Editor", "Editör Dışında Oto-Gizle", "Außerhalb Editor ausblenden", "Auto-ocultar fuera del editor", "Masquer hors éditeur", "Скрывать вне редактора");
+    public static string InstantLineOpt => L("Instant Line (No Wait)", "Anlık Satır (Beklemeden)", "Sofortzeile (ohne Anim.)", "Línea instantánea", "Ligne instantanée", "Мгновенная строка");
+    public static string AutoFontBtn => L("⚡ Auto Font", "⚡ Oto Font", "⚡ Auto-Schrift", "⚡ Auto fuente", "⚡ Police auto", "⚡ Авто-шрифт");
+    public static string ResetDefaultsBtn => L("↺ Defaults", "↺ Varsayılan", "↺ Standard", "↺ Restablecer", "↺ Par défaut", "↺ Сброс");
+
+    public static string TrayShowHide => L("Show / Hide Overlay (F1 / Alt+H)", "Katmanı Göster / Gizle (F1 / Alt+H)", "Overlay zeigen / ausblenden (F1)", "Mostrar / Ocultar capa (F1)", "Afficher / Masquer (F1)", "Показать / Скрыть (F1)");
+    public static string TrayDockToggle => L("Show / Hide Control Dock (F3 / Alt+D)", "Kontrol Şeridini Göster / Gizle (F3)", "Kontrollleiste umschalten (F3)", "Mostrar / Ocultar panel (F3)", "Afficher / Masquer barre (F3)", "Панель управления (F3)");
+    public static string TrayVerify => L("🛡 Verify OBS Invisibility", "🛡 OBS Görünmezliğini Doğrula", "🛡 OBS-Unsichtbarkeit prüfen", "🛡 Verificar invisibilidad OBS", "🛡 Vérifier invisibilité OBS", "🛡 Проверить скрытие OBS");
+    public static string TrayEdit => L("✎ Edit Code Script", "✎ Kodu Düzenle", "✎ Code bearbeiten", "✎ Editar código", "✎ Modifier le script", "✎ Редактировать код");
+    public static string TrayRestart => L("↺ Restart from Line 1 (Alt+R)", "↺ Baştan Başlat (Alt+R)", "↺ Neu starten (Alt+R)", "↺ Reiniciar (Alt+R)", "↺ Redémarrer (Alt+R)", "↺ Сначала (Alt+R)");
 
     public static string HotkeysSummaryF => L(
-        "Hotkeys:  F5 Find  •  F4 Move  •  Alt+Arrows 1px  •  F6 / Alt+P Pause  •  Enter / F2 Next  •  F7/F8 Speed  •  F3 Dock  •  F1 Hide  •  F10 QUIT",
-        "Kısayollar:  F5 Bul  •  F4 Taşı  •  Alt+Oklar 1px  •  F6 / Alt+P Duraklat  •  Enter / F2 Sonraki  •  F7/F8 Hız  •  F3 Bar  •  F1 Gizle  •  F10 KAPAT",
-        "Tasten:  F5 Zeile  •  F4 Bewegen  •  Alt+Pfeile 1px  •  F6 Pause  •  Enter / F2 Weiter  •  F7/F8 Tempo  •  F3 Dock  •  F1 Ausblenden  •  F10 ENDE",
-        "Atajos:  F5 Línea  •  F4 Mover  •  Alt+Flechas 1px  •  F6 Pausa  •  Enter / F2 Sig.  •  F7/F8 Vel.  •  F3 Panel  •  F1 Ocultar  •  F10 SALIR",
-        "Raccourcis :  F5 Ligne  •  F4 Bouger  •  Alt+Flèches 1px  •  F6 Pause  •  Entrée / F2 Suiv.  •  F7/F8 Vit.  •  F3 Barre  •  F1 Masquer  •  F10 QUITTER",
-        "Клавиши:  F5 Строка  •  F4 Двиг.  •  Alt+Стрелки 1px  •  F6 Пауза  •  Enter / F2 Далее  •  F7/F8 Скор.  •  F3 Панель  •  F1 Скрыть  •  F10 ВЫХОД");
+        "Hotkeys:  F5 Find  •  F4 Move  •  Alt+Arrows 1px  •  F6 Pause  •  Alt+B Prev  •  Enter/F2 Next  •  F7/F8 Speed  •  F3 Dock  •  F1 Hide  •  F10 QUIT",
+        "Kısayollar:  F5 Bul  •  F4 Taşı  •  Alt+Oklar 1px  •  F6 Duraklat  •  Alt+B Önceki  •  Enter/F2 Sonraki  •  F7/F8 Hız  •  F3 Bar  •  F1 Gizle  •  F10 KAPAT",
+        "Tasten:  F5 Zeile  •  F4 Bewegen  •  Alt+Pfeile 1px  •  F6 Pause  •  Alt+B Zurück  •  Enter/F2 Weiter  •  F7/F8 Tempo  •  F3 Dock  •  F1 Ausbl.  •  F10 ENDE",
+        "Atajos:  F5 Línea  •  F4 Mover  •  Alt+Flechas 1px  •  F6 Pausa  •  Alt+B Ant.  •  Enter/F2 Sig.  •  F7/F8 Vel.  •  F3 Panel  •  F1 Ocultar  •  F10 SALIR",
+        "Raccourcis :  F5 Ligne  •  F4 Bouger  •  Alt+Flèches 1px  •  F6 Pause  •  Alt+B Préc.  •  Entrée/F2 Suiv.  •  F7/F8 Vit.  •  F3 Barre  •  F1 Masq.  •  F10 QUITTER",
+        "Клавиши:  F5 Строка  •  F4 Двиг.  •  Alt+Стрелки 1px  •  F6 Пауза  •  Alt+B Пред.  •  Enter/F2 Далее  •  F7/F8 Скор.  •  F3 Панель  •  F1 Скрыть  •  F10 ВЫХОД");
 
     public static string HotkeysSummaryAlt => L(
-        "IDE-Safe (F1–F10 free):  Alt+F Find  •  Alt+G Move  •  Alt+Arrows 1px  •  Alt+P Pause  •  Enter / Alt+N Next  •  Alt+D Dock  •  Alt+H Hide  •  Alt+Q QUIT",
-        "IDE Güvenli (F1–F10 serbest):  Alt+F Bul  •  Alt+G Taşı  •  Alt+Oklar 1px  •  Alt+P Duraklat  •  Enter / Alt+N Sonraki  •  Alt+D Bar  •  Alt+H Gizle  •  Alt+Q KAPAT",
-        "IDE-Sicher (F1–F10 frei):  Alt+F Zeile  •  Alt+G Bewegen  •  Alt+P Pause  •  Enter / Alt+N Weiter  •  Alt+D Dock  •  Alt+H Ausblenden  •  Alt+Q ENDE",
-        "Modo IDE (F1–F10 libres):  Alt+F Línea  •  Alt+G Mover  •  Alt+P Pausa  •  Enter / Alt+N Sig.  •  Alt+D Panel  •  Alt+H Ocultar  •  Alt+Q SALIR",
-        "Mode IDE (F1–F10 libres) :  Alt+F Ligne  •  Alt+G Bouger  •  Alt+P Pause  •  Entrée / Alt+N Suiv.  •  Alt+D Barre  •  Alt+H Masquer  •  Alt+Q QUITTER",
-        "Режим IDE (F1–F10 свободны):  Alt+F Строка  •  Alt+G Двиг.  •  Alt+P Пауза  •  Enter / Alt+N Далее  •  Alt+D Панель  •  Alt+H Скрыть  •  Alt+Q ВЫХОД");
+        "IDE-Safe (F1–F10 free):  Alt+F Find  •  Alt+G Move  •  Alt+Arrows 1px  •  Alt+P Pause  •  Alt+B Prev  •  Enter/Alt+N Next  •  Alt+D Dock  •  Alt+H Hide  •  Alt+Q QUIT",
+        "IDE Güvenli (F1–F10 serbest):  Alt+F Bul  •  Alt+G Taşı  •  Alt+Oklar 1px  •  Alt+P Duraklat  •  Alt+B Önceki  •  Enter/Alt+N Sonraki  •  Alt+D Bar  •  Alt+H Gizle  •  Alt+Q KAPAT",
+        "IDE-Sicher (F1–F10 frei):  Alt+F Zeile  •  Alt+G Bewegen  •  Alt+Pfeile 1px  •  Alt+P Pause  •  Alt+B Zurück  •  Enter/Alt+N Weiter  •  Alt+D Dock  •  Alt+H Ausbl.  •  Alt+Q ENDE",
+        "Modo IDE (F1–F10 libres):  Alt+F Línea  •  Alt+G Mover  •  Alt+Flechas 1px  •  Alt+P Pausa  •  Alt+B Ant.  •  Enter/Alt+N Sig.  •  Alt+D Panel  •  Alt+H Ocultar  •  Alt+Q SALIR",
+        "Mode IDE (F1–F10 libres) :  Alt+F Ligne  •  Alt+G Bouger  •  Alt+Flèches 1px  •  Alt+P Pause  •  Alt+B Préc.  •  Entrée/Alt+N Suiv.  •  Alt+D Barre  •  Alt+H Masq.  •  Alt+Q QUITTER",
+        "Режим IDE (F1–F10 свободны):  Alt+F Строка  •  Alt+G Двиг.  •  Alt+Стрелки 1px  •  Alt+P Пауза  •  Alt+B Пред.  •  Enter/Alt+N Далее  •  Alt+D Панель  •  Alt+H Скрыть  •  Alt+Q ВЫХОД");
 
     public static string AlignHint => L(
         "✋ Drag directly onto your code line (Arrows: 1px) • Lock: F4 / Alt+G / Enter",
@@ -164,12 +176,12 @@ public static class UiStrings
     public static string EditorPaste => L("📋 Paste", "📋 Yapıştır", "📋 Einfügen", "📋 Pegar", "📋 Coller", "📋 Вставить");
     public static string EditorClear => L("🗑 Clear", "🗑 Temizle", "🗑 Leeren", "🗑 Limpiar", "🗑 Effacer", "🗑 Очистить");
     public static string EditorHint => L(
-        "Tip: Press Ctrl+Enter to start prompting immediately",
-        "İpucu: Ctrl+Enter ile hemen yazmaya başlayabilirsin",
-        "Tipp: Strg+Enter startet sofort",
-        "Consejo: Pulsa Ctrl+Enter para empezar al instante",
-        "Astuce : Ctrl+Entrée pour démarrer immédiatement",
-        "Совет: нажмите Ctrl+Enter для быстрого старта");
+        "Tip: Press Ctrl+Enter or Ctrl+S to start prompting immediately",
+        "İpucu: Ctrl+Enter veya Ctrl+S ile hemen yazmaya başlayabilirsin",
+        "Tipp: Strg+Enter oder Strg+S startet sofort",
+        "Consejo: Pulsa Ctrl+Enter o Ctrl+S para empezar al instante",
+        "Astuce : Ctrl+Entrée ou Ctrl+S pour démarrer immédiatement",
+        "Совет: нажмите Ctrl+Enter или Ctrl+S для быстрого старта");
     public static string EditorCancel => L("Cancel", "İptal", "Abbrechen", "Cancelar", "Annuler", "Отмена");
     public static string EditorApply => L("▶ Start Prompting", "▶ Yazmaya Başla", "▶ Starten", "▶ Iniciar", "▶ Démarrer", "▶ Начать");
     public static string OpenFileDialogTitle => L("Select Code File", "Kod Dosyası Seç", "Codedatei wählen", "Seleccionar archivo", "Choisir un fichier", "Выберите файл кода");
@@ -236,13 +248,22 @@ public static class UiStrings
     public static string VerifyRowCaret => L("Active Code-Line & Caret Tracker", "Aktif Kod Satırı & İmleç Takibi", "Aktive Codezeile & Cursor-Tracking", "Rastreador de línea y cursor", "Suivi ligne et curseur", "Отслеживание строки и курсора");
     public static string VerifyRowCaretWait => L("No active editor caret yet — click a code line and press F5", "Henüz editörde aktif satır seçili değil — editöre tıklayıp F5 bas", "Noch kein aktiver Cursor — Codezeile anklicken & F5 drücken", "Sin cursor activo — haz clic en el editor y pulsa F5", "Aucun curseur actif — cliquez une ligne et appuyez sur F5", "Курсор не найден — кликните по строке в редакторе и нажмите F5");
     public static string VerifyRowInput => L("Keyboard Observer (AltGr) & Global Hotkeys", "Klavye Dinleyici (AltGr) & Global Kısayollar", "Tastatur-Beobachter (AltGr) & Hotkeys", "Monitor de teclado (AltGr) y atajos", "Observateur clavier (AltGr) et raccourcis", "Наблюдатель клавиатуры (AltGr) и хоткеи");
-    public static string VerifyRowInputDetail(bool hookOk, int count) => L(
-        $"WH_KEYBOARD_LL: {(hookOk ? "Active" : "Inactive")} • AltGr ready • {count} global hotkeys registered",
-        $"WH_KEYBOARD_LL: {(hookOk ? "Aktif" : "Kapalı")} • AltGr hazır • {count} global kısayol kayıtlı",
-        $"WH_KEYBOARD_LL: {(hookOk ? "Aktiv" : "Inaktiv")} • AltGr bereit • {count} globale Hotkeys",
-        $"WH_KEYBOARD_LL: {(hookOk ? "Activo" : "Inactivo")} • AltGr listo • {count} atajos globales",
-        $"WH_KEYBOARD_LL : {(hookOk ? "Actif" : "Inactif")} • AltGr prêt • {count} raccourcis globaux",
-        $"WH_KEYBOARD_LL: {(hookOk ? "Активен" : "Выкл")} • AltGr готов • {count} глобальных клавиш");
+    public static string VerifyRowInputDetail(bool hookOk, int count, int failedCount = 0)
+    {
+        string conflictNote = failedCount > 0 ? $" ({failedCount} busy in another app)" : string.Empty;
+        string conflictNoteTr = failedCount > 0 ? $" ({failedCount} kısayol başka uygulamada)" : string.Empty;
+        return L(
+            $"WH_KEYBOARD_LL: {(hookOk ? "Active" : "Inactive")} • AltGr ready • {count} global hotkeys registered{conflictNote}",
+            $"WH_KEYBOARD_LL: {(hookOk ? "Aktif" : "Kapalı")} • AltGr hazır • {count} global kısayol kayıtlı{conflictNoteTr}",
+            $"WH_KEYBOARD_LL: {(hookOk ? "Aktiv" : "Inaktiv")} • AltGr bereit • {count} globale Hotkeys{conflictNote}",
+            $"WH_KEYBOARD_LL: {(hookOk ? "Activo" : "Inactivo")} • AltGr listo • {count} atajos globales{conflictNote}",
+            $"WH_KEYBOARD_LL : {(hookOk ? "Actif" : "Inactif")} • AltGr prêt • {count} raccourcis globaux{conflictNote}",
+            $"WH_KEYBOARD_LL: {(hookOk ? "Активен" : "Выкл")} • AltGr готов • {count} глобальных клавиш{conflictNote}");
+    }
+
+    public static string ToastPrevLine => L("⏮ Back 1 line", "⏮ 1 satır geri dönüldü", "⏮ 1 Zeile zurück", "⏮ 1 línea atrás", "⏮ Reculé d'une ligne", "⏮ Назад на 1 строку");
+    public static string ToastAutoFontRestored => L("⚡ Auto font & line-height matching enabled", "⚡ Otomatik font & satır boyu eşleme açıldı", "⚡ Auto-Schrift & Zeilenhöhe aktiv", "⚡ Auto-ajuste de fuente activado", "⚡ Police & hauteur auto activées", "⚡ Авто-размер шрифта включён");
+    public static string ToastDefaultsRestored => L("↺ Default settings restored", "↺ Varsayılan ayarlar geri yüklendi", "↺ Standardwerte wiederhergestellt", "↺ Ajustes predeterminados restaurados", "↺ Paramètres par défaut restaurés", "↺ Настройки сброшены");
 
     // Toasts & Warnings
     public static string ToastCompleted => L("✓ Script completed! (Restart: Alt+R • Clipboard: Alt+V)", "✓ Kod tamamlandı! (Baştan: Alt+R • Pano: Alt+V)", "✓ Fertig! (Neu: Alt+R • Zwischenablage: Alt+V)", "✓ ¡Código completado! (Alt+R / Alt+V)", "✓ Script terminé ! (Alt+R / Alt+V)", "✓ Код завершён! (Alt+R / Alt+V)");

@@ -32,6 +32,8 @@ public partial class MainWindow : Window
     private ControlDockWindow? _dock;
     private GlobalHotkeyManager? _hotkeys;
     private PassiveKeyboardMonitor? _keyMonitor;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private System.Drawing.Icon? _trayIconHandle;
     private Typeface? _cachedTypeface;
 
     private string _latestFullText = string.Empty;
@@ -43,6 +45,8 @@ public partial class MainWindow : Window
     private bool _singleLineMode = true;
     private bool _autoCaretTrack = true;
     private bool _singleKeyFHotkeys = true;
+    private bool _focusLockAutoHide = true;
+    private bool _autoHiddenByFocusLoss;
     private bool _isMoveAlignMode;
     private bool _isHiddenByHotkey;
     private bool _isClosed;
@@ -59,6 +63,7 @@ public partial class MainWindow : Window
 
     private IntPtr _lastExternalHwnd = IntPtr.Zero;
     private IntPtr _trackedEditorHwnd = IntPtr.Zero;
+    private uint _trackedEditorPid;
     private double _editorColumnZeroX = double.NaN;
     private double _currentLineOriginX = double.NaN;
     private double _lastLiveCaretX = double.NaN;
@@ -78,6 +83,7 @@ public partial class MainWindow : Window
     public IntPtr LastExternalWindowHwnd => _lastExternalHwnd;
     public bool IsKeyboardHookActive => _keyMonitor?.IsHookActive ?? false;
     public int RegisteredHotkeyCount => _hotkeys?.RegisteredCount ?? 0;
+    public int FailedHotkeyCount => _hotkeys?.FailedCount ?? 0;
     internal HumanTypingEngine Engine => _engine;
 
     public MainWindow(bool testMode = false)
@@ -179,12 +185,88 @@ public partial class MainWindow : Window
         _keyMonitor.BackspacePressed += OnUserBackspacePressed;
 
         LoadInitialCode();
+        InitializeTrayIcon();
         _caretTimer.Start();
         _lineScannerTimer.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         _ = RunCodeLineSearchAsync(deepTreeScan: true, forceSnap: true, reanchorOrigin: true, allowMouseFallback: false, showResultToast: false);
         _dock.ShowToast(UiStrings.ToastSearchingStartup);
+    }
+
+    private void InitializeTrayIcon()
+    {
+        if (_isTestMode || _trayIcon != null) return;
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                _trayIconHandle = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
+
+            _trayIcon = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = _trayIconHandle ?? System.Drawing.SystemIcons.Application,
+                Text = "GhostCodeOverlay — OBS Shield (0x11)",
+                Visible = true
+            };
+            _trayIcon.MouseClick += (_, args) =>
+            {
+                if (args.Button == System.Windows.Forms.MouseButtons.Left)
+                    Dispatcher.BeginInvoke(RestoreFromTray);
+            };
+            RebuildTrayMenu();
+        }
+        catch { }
+    }
+
+    private void RebuildTrayMenu()
+    {
+        if (_trayIcon == null) return;
+        try
+        {
+            var menu = new System.Windows.Forms.ContextMenuStrip();
+            menu.Items.Add(UiStrings.TrayShowHide, null, (_, _) => Dispatcher.BeginInvoke(ToggleMasterVisibility));
+            menu.Items.Add(UiStrings.TrayDockToggle, null, (_, _) => Dispatcher.BeginInvoke(() => _dock?.ToggleDockVisibility()));
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add(UiStrings.TrayVerify, null, (_, _) => Dispatcher.BeginInvoke(OpenVerificationAction));
+            menu.Items.Add(UiStrings.TrayEdit, null, (_, _) => Dispatcher.BeginInvoke(OpenEditorAction));
+            menu.Items.Add(UiStrings.TrayRestart, null, (_, _) => Dispatcher.BeginInvoke(RestartAction));
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            menu.Items.Add(UiStrings.CloseButton, null, (_, _) => Dispatcher.BeginInvoke(CloseApplication));
+
+            var oldMenu = _trayIcon.ContextMenuStrip;
+            _trayIcon.ContextMenuStrip = menu;
+            oldMenu?.Dispose();
+        }
+        catch { }
+    }
+
+    private void RestoreFromTray()
+    {
+        if (_isClosed) return;
+        if (_isHiddenByHotkey)
+            ToggleMasterVisibility();
+        if (_dock != null && !_dock.IsVisible)
+            _dock.ToggleDockVisibility();
+        _dock?.EnsureVisibleOnMonitor();
+    }
+
+    private void DisposeTrayIcon()
+    {
+        if (_trayIcon == null) return;
+        try
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.ContextMenuStrip?.Dispose();
+            _trayIcon.Dispose();
+        }
+        catch { }
+        finally
+        {
+            _trayIcon = null;
+            try { _trayIconHandle?.Dispose(); } catch { }
+            _trayIconHandle = null;
+        }
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -205,6 +287,7 @@ public partial class MainWindow : Window
         _singleLineMode = Settings.SingleLineMode;
         _autoCaretTrack = Settings.AutoCaretTrack;
         _singleKeyFHotkeys = Settings.SingleKeyFHotkeys;
+        _focusLockAutoHide = Settings.FocusLockAutoHide;
         _manualFontOverride = Settings.ManualFontOverride;
         _manualLineStepOverride = Settings.ManualLineStepOverride;
         _lineStepPx = Settings.LineStepPx;
@@ -216,6 +299,7 @@ public partial class MainWindow : Window
         _engine.AutoAdvanceWhenLineTyped = Settings.AutoAdvanceWhenTyped;
         _engine.RealisticTyposEnabled = Settings.RealisticTypos;
         _engine.LoopEnabled = Settings.LoopEnabled;
+        _engine.InstantLineReveal = Settings.InstantLineReveal;
 
         CodeTextBlock.FontSize = Settings.FontSize;
         CodeTextBlock.LineHeight = Settings.LineStepPx;
@@ -224,15 +308,23 @@ public partial class MainWindow : Window
         RefreshLocalizedText();
     }
 
+    private bool IsBlockedByFocusLock()
+    {
+        if (_isTestMode || !_focusLockAutoHide || !_hasLockedLineOnce || _trackedEditorPid == 0)
+            return false;
+
+        return _autoHiddenByFocusLoss || !CaretTracker.IsForegroundSelfOrTargetProcess(_trackedEditorPid);
+    }
+
     private void OnUserEnterPressed()
     {
-        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode) return;
+        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode || IsBlockedByFocusLock()) return;
         _engine.NotifyUserEnter();
     }
 
     private void OnUserTypingKeyPressed(bool isWhitespaceKey)
     {
-        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode) return;
+        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode || IsBlockedByFocusLock()) return;
 
         _engine.NotifyUserTypingKey(isWhitespaceKey);
         UpdateStationarySuffixLeft();
@@ -246,7 +338,7 @@ public partial class MainWindow : Window
 
     private void OnUserBackspacePressed()
     {
-        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode) return;
+        if (_isClosed || _isHiddenByHotkey || _isMoveAlignMode || IsBlockedByFocusLock()) return;
 
         _engine.NotifyUserBackspace();
         _lastLiveCaretX = double.NaN;
@@ -393,6 +485,13 @@ public partial class MainWindow : Window
             }
         }
 
+        string? lastScript = AppSettings.LoadLastScript();
+        if (!string.IsNullOrWhiteSpace(lastScript))
+        {
+            _engine.LoadCode(lastScript, startImmediately: true);
+            return;
+        }
+
         _engine.LoadCode(CodePresets.All[0].Content, startImmediately: true);
     }
 
@@ -458,7 +557,33 @@ public partial class MainWindow : Window
 
     private void OnLineScannerTick(object? sender, EventArgs e)
     {
-        if (_isClosed || _isModalOpen || _isHiddenByHotkey || _isMoveAlignMode || !_autoCaretTrack) return;
+        if (_isClosed || _isModalOpen || _isHiddenByHotkey || _isMoveAlignMode) return;
+
+        // Smart Editor Focus Lock: automatically hide ghost overlay and ignore typing whenever
+        // the user switches away from their locked code editor to Discord / OBS / Browser / Slack!
+        if (_focusLockAutoHide && _hasLockedLineOnce && _trackedEditorPid != 0 && !_isTestMode)
+        {
+            bool inTargetOrSelf = CaretTracker.IsForegroundSelfOrTargetProcess(_trackedEditorPid);
+            if (!inTargetOrSelf)
+            {
+                if (!_autoHiddenByFocusLoss)
+                {
+                    _autoHiddenByFocusLoss = true;
+                    RenderCurrentCode();
+                    _dock?.UpdateFocusPauseUi(true);
+                }
+                return;
+            }
+
+            if (_autoHiddenByFocusLoss)
+            {
+                _autoHiddenByFocusLoss = false;
+                _dock?.UpdateFocusPauseUi(false);
+                RenderCurrentCode();
+            }
+        }
+
+        if (!_autoCaretTrack) return;
 
         IntPtr ext = CaretTracker.GetForegroundExternalWindow();
         if (ext != IntPtr.Zero)
@@ -547,6 +672,7 @@ public partial class MainWindow : Window
         if (loc.TargetWindowHwnd != _trackedEditorHwnd)
         {
             _trackedEditorHwnd = loc.TargetWindowHwnd;
+            _trackedEditorPid = CaretTracker.GetProcessIdForWindow(loc.TargetWindowHwnd);
             _editorColumnZeroX = loc.LineLeftX;
             _currentLineOriginX = loc.CaretX + CaretGapPx;
             forceSnap = true;
@@ -644,6 +770,9 @@ public partial class MainWindow : Window
     public void SnapToActiveLineNow(bool allowMouseFallback = true)
     {
         if (_isModalOpen) return;
+        _autoHiddenByFocusLoss = false;
+        _trackedEditorPid = 0;
+        _dock?.UpdateFocusPauseUi(false);
         _guardUntilUtc = DateTime.MinValue;
         _guardedMinTopY = double.NegativeInfinity;
         _ = RunCodeLineSearchAsync(deepTreeScan: true, forceSnap: true, reanchorOrigin: true, allowMouseFallback: allowMouseFallback, showResultToast: true);
@@ -662,6 +791,7 @@ public partial class MainWindow : Window
         _engine.Pause();
         _keyMonitor?.Dispose();
         _hotkeys?.Dispose();
+        DisposeTrayIcon();
         try { _dock?.Close(); } catch { }
     }
 
@@ -675,12 +805,14 @@ public partial class MainWindow : Window
         }
         _keyMonitor?.Dispose();
         _hotkeys?.Dispose();
+        DisposeTrayIcon();
         Application.Current.Shutdown();
     }
 
     public void RefreshLocalizedText()
     {
         AlignHintText.Text = UiStrings.AlignHint;
+        RebuildTrayMenu();
     }
 
     private void RebuildGlobalHotkeys(bool includeSingleKeyFKeys)
@@ -708,6 +840,7 @@ public partial class MainWindow : Window
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.H), ToggleMasterVisibility);
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.F), () => SnapToActiveLineNow(allowMouseFallback: true));
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.P), TogglePauseAction);
+        _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.B), PreviousLineManual);
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.N), NextLineManual);
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.G), () => SetMoveAlignMode(!_isMoveAlignMode));
         _hotkeys.Register(alt, (uint)KeyInterop.VirtualKeyFromKey(Key.D), () => _dock?.ToggleDockVisibility());
@@ -840,6 +973,22 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (linesStepped < 0)
+            {
+                _guardUntilUtc = DateTime.MinValue;
+                _guardedMinTopY = double.NegativeInfinity;
+                _editorCaretIsIndented = false;
+                _lastLiveCaretX = double.NaN;
+                Top = Math.Max(0, Top - (_lineStepPx * Math.Abs(linesStepped)));
+                if (!double.IsNaN(_editorColumnZeroX))
+                {
+                    _currentLineOriginX = _editorColumnZeroX + (_isLiveCaretAttached ? CaretGapPx : 0);
+                    Left = _currentLineOriginX;
+                }
+                UpdateDynamicWrapBounds();
+                return;
+            }
+
             await StepDownGuardedAsync(Math.Max(1, linesStepped));
         }
         catch { }
@@ -930,7 +1079,7 @@ public partial class MainWindow : Window
             stripLeadingIndentOnActiveLine: stripPrefix && _editorCaretIsIndented,
             theme: _currentTheme);
 
-        bool hasVisibleContent = !string.IsNullOrEmpty(_lastRenderedSuffix) || _engine.IsWaitingForNextLine;
+        bool hasVisibleContent = !_autoHiddenByFocusLoss && (!string.IsNullOrEmpty(_lastRenderedSuffix) || _engine.IsWaitingForNextLine);
         GhostPillBorder.Visibility = hasVisibleContent ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -958,6 +1107,13 @@ public partial class MainWindow : Window
         if (_isModalOpen) return;
         _engine.TogglePause();
         _dock?.ShowToast(_engine.IsRunning ? UiStrings.ToastResumed : UiStrings.ToastPaused);
+    }
+
+    public void PreviousLineManual()
+    {
+        if (_isModalOpen) return;
+        if (_engine.StepPreviousLineManual())
+            _dock?.ShowToast(UiStrings.ToastPrevLine);
     }
 
     public void NextLineManual()
@@ -1081,6 +1237,50 @@ public partial class MainWindow : Window
         ScheduleSettingsSave();
     }
 
+    public void ResetAutoFontAndLineStep()
+    {
+        _manualFontOverride = false;
+        _manualLineStepOverride = false;
+        Settings.ManualFontOverride = false;
+        Settings.ManualLineStepOverride = false;
+        ScheduleSettingsSave();
+        _dock?.ShowToast(UiStrings.ToastAutoFontRestored);
+        if (!_isTestMode)
+            _ = RunCodeLineSearchAsync(deepTreeScan: false, forceSnap: false, reanchorOrigin: false, allowMouseFallback: false, showResultToast: false);
+    }
+
+    public void ResetDefaultsToFactory()
+    {
+        var defaults = new AppSettings { LanguageOverride = Settings.LanguageOverride };
+        Settings.SpeedMultiplier = defaults.SpeedMultiplier;
+        Settings.CodeOpacity = defaults.CodeOpacity;
+        Settings.BackdropOpacity = defaults.BackdropOpacity;
+        Settings.FontSize = defaults.FontSize;
+        Settings.LineStepPx = defaults.LineStepPx;
+        Settings.ThemeId = defaults.ThemeId;
+        Settings.ManualFontOverride = false;
+        Settings.ManualLineStepOverride = false;
+        Settings.EraseTypedPrefix = defaults.EraseTypedPrefix;
+        Settings.SingleLineMode = defaults.SingleLineMode;
+        Settings.AutoCaretTrack = defaults.AutoCaretTrack;
+        Settings.LineWaitMode = defaults.LineWaitMode;
+        Settings.AutoAdvanceWhenTyped = defaults.AutoAdvanceWhenTyped;
+        Settings.RealisticTypos = defaults.RealisticTypos;
+        Settings.LoopEnabled = defaults.LoopEnabled;
+        Settings.SingleKeyFHotkeys = defaults.SingleKeyFHotkeys;
+        Settings.FocusLockAutoHide = defaults.FocusLockAutoHide;
+        Settings.InstantLineReveal = defaults.InstantLineReveal;
+
+        ApplyPersistedSettings();
+        UpdateWindowGeometryForMode();
+        if (!_isTestMode)
+            RebuildGlobalHotkeys(_singleKeyFHotkeys);
+        _dock?.ReloadSettingsIntoControls(Settings);
+        ScheduleSettingsSave();
+        RenderCurrentCode();
+        _dock?.ShowToast(UiStrings.ToastDefaultsRestored);
+    }
+
     public void ApplyOptions(
         bool eraseTypedPrefix,
         bool singleLineMode,
@@ -1089,7 +1289,9 @@ public partial class MainWindow : Window
         bool autoAdvanceTyped,
         bool typos,
         bool loop,
-        bool singleKeyFHotkeys)
+        bool singleKeyFHotkeys,
+        bool focusLockAutoHide = true,
+        bool instantLineReveal = false)
     {
         bool modeChanged = _singleLineMode != singleLineMode;
         bool eraseChanged = _eraseTypedPrefix != eraseTypedPrefix;
@@ -1099,6 +1301,13 @@ public partial class MainWindow : Window
         _singleLineMode = singleLineMode;
         _autoCaretTrack = autoCaretTrack;
         _singleKeyFHotkeys = singleKeyFHotkeys;
+        _focusLockAutoHide = focusLockAutoHide;
+
+        if (!focusLockAutoHide && _autoHiddenByFocusLoss)
+        {
+            _autoHiddenByFocusLoss = false;
+            _dock?.UpdateFocusPauseUi(false);
+        }
 
         if (!autoCaretTrack)
         {
@@ -1109,6 +1318,7 @@ public partial class MainWindow : Window
         _engine.AutoAdvanceWhenLineTyped = autoAdvanceTyped;
         _engine.RealisticTyposEnabled = typos;
         _engine.LoopEnabled = loop;
+        _engine.InstantLineReveal = instantLineReveal;
         _engine.SetFlowMode(lineWaitMode ? TypingFlowMode.LineByLineWait : TypingFlowMode.Continuous);
 
         if (fKeysChanged && !_isTestMode)
@@ -1140,6 +1350,8 @@ public partial class MainWindow : Window
         Settings.RealisticTypos = typos;
         Settings.LoopEnabled = loop;
         Settings.SingleKeyFHotkeys = singleKeyFHotkeys;
+        Settings.FocusLockAutoHide = focusLockAutoHide;
+        Settings.InstantLineReveal = instantLineReveal;
         ScheduleSettingsSave();
 
         RenderCurrentCode();
@@ -1156,9 +1368,14 @@ public partial class MainWindow : Window
                 return;
             }
             string text = Clipboard.GetText();
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _dock?.ShowToast(UiStrings.ToastClipboardEmpty);
+                return;
+            }
 
             ResetOverlayToAnchor();
+            if (!_isTestMode) AppSettings.SaveLastScript(text);
             _engine.LoadCode(text, startImmediately: true);
             _dock?.ShowToast(UiStrings.ToastClipboardLoaded);
         }
@@ -1178,6 +1395,7 @@ public partial class MainWindow : Window
         }
 
         ResetOverlayToAnchor();
+        if (!_isTestMode) AppSettings.SaveLastScript(text);
         _engine.LoadCode(text, startImmediately: true);
         _dock?.ShowToast(UiStrings.ToastFileLoaded(Path.GetFileName(path)));
     }
@@ -1218,6 +1436,7 @@ public partial class MainWindow : Window
             if (editor.ShowDialog() == true && !string.IsNullOrEmpty(editor.ResultingCode))
             {
                 ResetOverlayToAnchor();
+                if (!_isTestMode) AppSettings.SaveLastScript(editor.ResultingCode);
                 _engine.LoadCode(editor.ResultingCode, startImmediately: true);
                 _dock?.ShowToast(UiStrings.ToastNewCode);
             }

@@ -58,12 +58,15 @@ Recording a live-coding YouTube tutorial, teaching a live class, or presenting c
   - **4 Built-In Color Themes** (`Cyber Cyan`, `Copilot Ghost`, `Matrix Neon`, `Warm Amber`) + independent **Pill Backdrop opacity** (`0%` bare floating text → `92%` frosted glass) + syntax highlighting for **Python, TypeScript, C#, C++, Rust, Go, Java & SQL**.
   - **🛡️ Live In-App Verification Dashboard (`🛡 Verify`):** 1-click built-in OBS-invisible diagnostics window that verifies OS build, `0x11` affinity across every window, `Alt+Tab` stealth, caret tracker, AltGr keyboard hook, and renders a **side-by-side live `BitBlt` screen-capture proof** right inside the app!
   - **📐 Clean Multi-Row Dock & Smart Long-Line Wrapping:** Compact 2-row corner card that never stretches across your monitor + automatic screen-edge wrapping for long lines so nothing ever crams or clips.
-- **⌨️ Human-Paced Line-by-Line Sync:**
-  - Types one line cleanly at a calm human cadence (with optional realistic QWERTY typo + self-correction simulation), waits at line end (`▍ ↵`), and advances cleanly to the next line when you press `Enter`.
-  - Handles blank spacer lines (`Enter` before typing shifts the line down with your cursor instead of skipping code) and auto-indented blocks without double spaces.
+- **⌨️ Human-Paced Line-by-Line Sync + Instant Mode:**
+  - Types one line cleanly at a calm human cadence (with optional realistic QWERTY typo + self-correction simulation), waits at line end (`▍ ↵`), and advances cleanly to the next line when you press `Enter` — or flip on **⚡ Instant Line Mode** to reveal each line immediately with zero animation wait.
+  - Step back cleanly with **`⏮` / `Alt+B`** if you accidentally double-press `Enter`, handle blank spacer lines cleanly, and auto-remember your last custom script across restarts (`last_script.txt`).
+- **🔒 Smart Editor Focus Lock & System Tray Rescue:**
+  - **Auto-Hide Outside Editor** automatically hides the ghost overlay and pauses keyboard tracking the instant you switch from your IDE to Discord, OBS, Browser, or Slack — and snaps back untouched the millisecond you return to your editor.
+  - Built-in **System Tray icon** with a 6-language quick menu so you can always restore a hidden dock (`F3`) or overlay (`F1`) in one click.
 - **🪶 Focus-Safe Corner Dock, Persistent Settings & 6-Language Global UI (`EN / TR / DE / ES / FR / RU`):**
   - The floating mini control dock uses `WS_EX_NOACTIVATE` so clicking `Find Line`, `Pause`, or `Speed` **never steals focus** from VS Code or hides your blinking cursor.
-  - Saves your speed, opacity, backdrop, theme, font, language, and dock position automatically to `%LocalAppData%\GhostCodeOverlay\settings.json`.
+  - Saves your speed, opacity, backdrop, theme, font, language, and dock position atomically to `%LocalAppData%\GhostCodeOverlay\settings.json` — with 1-click **`⚡ Auto Font`** and **`↺ Defaults`** reset buttons.
   - **IDE-Safe Hotkey Mode:** Toggle bare `F1–F10` shortcuts off in 1 click if you use `F5`/`F2`/`F10` for debugging in VS Code or Visual Studio (`Alt+Letter` shortcuts stay active).
   - Full **international `AltGr` keyboard support** (Turkish-Q / German / French / Spanish `{ } [ ] \ @ | ~` keystrokes tracked accurately without drifting).
   - Built-in **6 languages** (English, Türkçe, Deutsch, Español, Français, Русский) with auto-detection and a 1-click **`🌐`** switcher right on the dock header & Settings drawer.
@@ -104,6 +107,7 @@ All shortcuts work globally even while typing inside VS Code (Click-Through mode
 |---|---|
 | **`F5`** / **`Alt + F`** | Find active editor code line & snap directly onto it |
 | **`Enter`** / **`F2`** / **`Alt + N`** | Advance to the next line (`Enter` after typing, or `F2` manually) |
+| **`Alt + B`** | Step back to the previous code line (`⏮`) |
 | **`F6`** / **`Alt + P`** | Pause / Resume typing animation |
 | **`F7`** / **`F8`** | Decrease / Increase typing speed (`0.20x` – `3.00x`) |
 | **`F4`** / **`Alt + G`** | Toggle manual Drag & Align mode |
@@ -149,10 +153,11 @@ GhostCodeOverlay ships with two built-in empirical verification harnesses you ca
 # 1. Verifies WDA_EXCLUDEFROMCAPTURE (0x11) + Watchdog on your OS build
 .\bin\Release\net8.0-windows\GhostCodeOverlay.exe --self-test
 
-# 2. Runs a 70-step live QA suite against a real multiline editor
+# 2. Runs a 76-step live QA suite against a real multiline editor
 #    (moving caret, fast-typer ahead of animation, Backspace, AltGr/Win/Shift+Tab keys,
-#     UIA prefix safety, Pause isolation, WPF Popup 0x11 shield, multi-monitor bounds,
-#     atomic settings persistence, stale-Y rejection, auto-indent, & static-caret no-slide)
+#     UIA prefix safety, Pause isolation, Previous Line & Instant Line, Tab normalization,
+#     WPF Popup 0x11 shield, multi-monitor bounds, atomic settings/script persistence,
+#     stale-Y rejection, auto-indent, & static-caret no-slide)
 .\bin\Release\net8.0-windows\GhostCodeOverlay.exe --test-all
 ```
 

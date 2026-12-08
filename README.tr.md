@@ -34,10 +34,14 @@ Canlı kodlama yayını, YouTube eğitim videosu veya teknik sunum yaparken ikin
 - **✨ Sıfır Üst Üste Binme & Çift Monitör Uyumlu Satır Sarma:**
   - Yazdığın harfler anında silinir; kalan kısım `FormattedText` genişliği ve canlı `CaretX + 2px` korumasıyla imlecinin önünde çakılı durur, hızlı yazsan bile asla üst üste binmez ve asla geriye kaymaz.
   - 4 renk teması (`Cyber Cyan`, `Copilot Ghost`, `Matrix Neon`, `Warm Amber`), ayarlanabilir arka şerit opaklığı ve bulunduğun monitör kenarına göre otomatik satır sarma.
-- **⌨️ Satır Yaz & Bekle Senkronu:**
-  - Sakin insan temposunda satırı yazar ve **`▍ ↵`** ile seni bekler; satırı yazıp **`Enter`**'a bastığında otomatik bir alt satıra iner.
+- **⌨️ Satır Yaz & Bekle + Anlık Satır & Geri Dönüş:**
+  - Sakin insan temposunda satırı yazar ve **`▍ ↵`** ile seni bekler; dilersen **⚡ Anlık Satır** moduyla beklemeden tüm satırı anında gösterir.
+  - Yanlışlıkla çift `Enter` bastığında **`⏮` / `Alt+B`** ile tek tuşta bir önceki satıra dönebilirsin; son yüklediğin kod oturumlar arasında otomatik hatırlanır (`last_script.txt`).
+- **🔒 Akıllı Editör Kilidi & Sistem Tepsisi (System Tray):**
+  - **Editör Dışında Oto-Gizle** özelliğiyle VS Code'dan Discord, OBS veya tarayıcıya geçtiğinde hayalet kod otomatik gizlenir ve yazdıkların kodu silmez; editöre döndüğün an kaldığın harften geri gelir.
+  - Sistem tepsisi ikonu sayesinde `F3`/`F1` ile gizlenen paneli tek tıkla geri getirebilirsin.
 - **🌐 6 Dilde Küresel Arayüz (`EN / TR / DE / ES / FR / RU`):**
-  - Sistem dilini otomatik algılar; kontrol şeridindeki **`🌐`** butonuyla tek tıkla canlı dil değiştirilebilir.
+  - Sistem dilini otomatik algılar; kontrol şeridindeki **`🌐`** butonuyla tek tıkla canlı dil değiştirilebilir. Ayarlarda tek tıkla **⚡ Oto Font** ve **↺ Varsayılan** sıfırlama bulunur.
 
 ---
 
@@ -67,6 +71,7 @@ VS Code içinde yazarken (tıklama geçirgen modda) her yerden çalışır:
 |---|---|
 | **`F5`** | Editördeki aktif kod satırını bul ve tam üstüne oturt |
 | **`Enter`** / **`F2`** | Sonraki satıra geç (yazıp `Enter`'a basınca otomatik geçer) |
+| **`Alt + B`** | Önceki kod satırına geri dön (`⏮`) |
 | **`F6`** / **`Alt + P`** | Duraklat / Devam Et |
 | **`F7`** / **`F8`** | Yazma hızını azalt / artır (`0.20x` – `3.00x`) |
 | **`F4`** / **`Alt + G`** | Elle Taşı & Hizala aç / kilitle |
